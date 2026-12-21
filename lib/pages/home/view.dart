@@ -50,7 +50,7 @@ class HomePage extends StatelessWidget {
               onPressed: _refreshActiveTab,
               icon: const Icon(Icons.refresh),
             ),
-          IconButton(tooltip: "search".tr, onPressed: () => AppSubRouter.toSearch(author: null), icon: const Icon(Icons.search)),
+          IconButton(tooltip: "search".tr, onPressed: () => AppSubRouter.toSearch(author: null, resetStack: true), icon: const Icon(Icons.search)),
         ],
       ),
       body: TabBarView(controller: controller.tabController, children: [RecommendView(), CategoryView(), RankingView(), CompletionView()]),

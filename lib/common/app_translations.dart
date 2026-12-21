@@ -311,6 +311,9 @@ class AppTranslations extends Translations {
       "search_font_hint": "搜索已安装字体...",
       "import_font_file": "导入字体文件",
       "more_colors": "调色盘",
+      "general_settings": "常规",
+      "reader_basic": "阅读",
+      "reader_theme": "阅读主题",
       "shortcut_help_content": "↑ / ↓：平滑滚动（横向模式切换上/下一页）\nSpace / PageDown：向下翻屏 / 下一页\nShift+Space / PageUp：向上翻屏 / 上一页\n← / →：上一章 / 下一章（横向模式翻页）\nHome / End：章节顶部 / 底部\n滚轮：滚动阅读（横向模式滚轮翻页）\nC：打开/关闭目录侧栏\nS：打开/关闭阅读设置侧栏\nM / Enter：显隐工具栏\nCtrl + / -：放大 / 缩小字号\nF11：切换全屏\nEsc：关闭侧栏 / 退出全屏 / 返回",
     },
 
@@ -622,6 +625,9 @@ class AppTranslations extends Translations {
       "search_font_hint": "搜尋已安裝字體...",
       "import_font_file": "匯入字體檔案",
       "more_colors": "調色盤",
+      "general_settings": "常規",
+      "reader_basic": "閱讀",
+      "reader_theme": "閱讀主題",
       "shortcut_help_content": "↑ / ↓：平滑捲動（橫向模式切換上/下一頁）\nSpace / PageDown：向下翻頁 / 下一頁\nShift+Space / PageUp：向上翻頁 / 上一頁\n← / →：上一章 / 下一章（橫向模式翻頁）\nHome / End：章節頂部 / 底部\n滾輪：捲動閱讀（橫向模式滾輪翻頁）\nC：開啟/關閉目錄側欄\nS：開啟/關閉閱讀設定側欄\nM / Enter：顯示/隱藏工具列\nCtrl + / -：放大 / 縮小字體\nF11：切換全螢幕\nEsc：關閉側欄 / 退出全螢幕 / 返回",
     },
   };

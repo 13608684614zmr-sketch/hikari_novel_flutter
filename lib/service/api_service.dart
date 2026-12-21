@@ -18,6 +18,10 @@ import '../common/log.dart';
 import 'local_storage_service.dart';
 
 class ApiService extends GetxService {
+  ApiService({this.searchPageLoader});
+
+  final Future<String> Function(String url)? searchPageLoader;
+
   static ApiService get instance => Get.find<ApiService>();
 
   Wenku8Node get wenku8Node => LocalStorageService.instance.getWenku8Node();
@@ -191,34 +195,25 @@ class ApiService extends GetxService {
     return _client.get(url, charsetType: charsetType);
   }
 
-  /// 根据标题搜索小说
-  /// - [title] 标题关键字
-  /// - [index] 第几页
-  Future<Resource> searchNovelByTitle({required String title, required int index}) {
-    switch (charsetType) {
-      //url编码
-      case CharsetType.gbk:
-        title = GbkEncoder().convert(title).map((b) => '%${b.toRadixString(16).padLeft(2, '0').toUpperCase()}').join();
-      case CharsetType.big5Hkscs:
-        title = Big5Encoder().convert(title).map((b) => '%${b.toRadixString(16).padLeft(2, '0').toUpperCase()}').join();
-    }
-    final String url = "${wenku8Node.node}/modules/article/search.php?searchtype=articlename&searchkey=$title&page=$index";
-    return _client.get(url, charsetType: charsetType);
-  }
+  Future<Resource> searchNovelByTitle({required String title, required int index}) => _search('articlename', title, index);
 
-  /// 根据作者搜索小说
-  /// - [author] 作者关键字
-  /// - [index] 第几页
-  Future<Resource> searchNovelByAuthor({required String author, required int index}) {
-    switch (charsetType) {
-      //url编码
-      case CharsetType.gbk:
-        author = GbkEncoder().convert(author).map((b) => '%${b.toRadixString(16).padLeft(2, '0').toUpperCase()}').join();
-      case CharsetType.big5Hkscs:
-        author = Big5Encoder().convert(author).map((b) => '%${b.toRadixString(16).padLeft(2, '0').toUpperCase()}').join();
+  Future<Resource> searchNovelByAuthor({required String author, required int index}) => _search('author', author, index);
+
+  Future<Resource> _search(String type, String keyword, int index) async {
+    // .cc 固定使用 GBK，搜索词编码需与节点一致。
+    final charset = wenku8Node == Wenku8Node.wwwWenku8Cc ? CharsetType.gbk : charsetType;
+    final bytes = switch (charset) {
+      CharsetType.gbk => GbkEncoder().convert(keyword),
+      CharsetType.big5Hkscs => Big5Encoder().convert(keyword),
+    };
+    final key = bytes.map((b) => '%${b.toRadixString(16).padLeft(2, '0').toUpperCase()}').join();
+    final page = index > 1 ? '&page=$index' : '';
+    final url = "${wenku8Node.node}/modules/article/search.php?searchtype=$type&searchkey=$key$page";
+    final loader = searchPageLoader;
+    if (wenku8Node == Wenku8Node.wwwWenku8Cc && loader != null) {
+      return Success(await loader(url));
     }
-    final String url = "${wenku8Node.node}/modules/article/search.php?searchtype=author&searchkey=$author&page=$index";
-    return _client.get(url, charsetType: charsetType);
+    return _client.get(url, charsetType: charset);
   }
 
   /// 获取用户信息

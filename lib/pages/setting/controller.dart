@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/models/common/language.dart';
 import 'package:hikari_novel_flutter/models/common/wenku8_node.dart';
+import 'package:hikari_novel_flutter/pages/reader/reader_settings_controller.dart';
 
 import '../../service/local_storage_service.dart';
 
@@ -64,6 +65,11 @@ class SettingController extends GetxController {
   void changeThemeMode(ThemeMode mode) {
     themeMode.value = mode;
     LocalStorageService.instance.setThemeMode(mode);
+    Get.changeThemeMode(mode);
+    if (Get.isRegistered<ReaderSettingsController>()) {
+      final isDark = mode == ThemeMode.dark || (mode == ThemeMode.system && (Get.context?.isDarkMode ?? false));
+      Get.find<ReaderSettingsController>().syncThemeColors(isDark);
+    }
     Get.forceAppUpdate();
   }
 }

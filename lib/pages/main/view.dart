@@ -33,7 +33,7 @@ class MainPage extends StatelessWidget {
           }
         },
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
-          AppSubRouter.toSearch(author: null);
+          AppSubRouter.toSearch(author: null, resetStack: true);
         },
       },
       child: Focus(autofocus: true, child: content),
@@ -103,7 +103,7 @@ class MainPage extends StatelessWidget {
                             children: [
                               IconButton(
                                 tooltip: "${"search".tr} (Ctrl+K)",
-                                onPressed: () => AppSubRouter.toSearch(author: null),
+                                onPressed: () => AppSubRouter.toSearch(author: null, resetStack: true),
                                 icon: const Icon(Icons.search),
                               ),
                               const SizedBox(height: 4),
@@ -186,46 +186,7 @@ class MainPage extends StatelessWidget {
                               duration: animDuration,
                               curve: Curves.easeOutCubic,
                               opacity: (!isDesktop || showRightPane) ? 1.0 : 0.0,
-                              child: Column(
-                                children: [
-                                  if (isDesktop)
-                                    Container(
-                                      height: 36,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.surfaceContainerLow,
-                                        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.45))),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          IconButton(
-                                            visualDensity: VisualDensity.compact,
-                                            iconSize: 18,
-                                            tooltip: "back_to_previous_web_page".tr,
-                                            onPressed: () {
-                                              final nav = AppSubRouter.subNavigatorKey?.currentState;
-                                              if (nav != null && nav.canPop()) {
-                                                nav.pop();
-                                              }
-                                            },
-                                            icon: const Icon(Icons.arrow_back),
-                                          ),
-                                          const Spacer(),
-                                          TextButton.icon(
-                                            style: TextButton.styleFrom(
-                                              visualDensity: VisualDensity.compact,
-                                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                                            ),
-                                            onPressed: AppSubRouter.closeContent,
-                                            icon: const Icon(Icons.close, size: 16),
-                                            label: Text("close_panel".tr, style: const TextStyle(fontSize: 12)),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  Expanded(child: _buildContentNavigator(controller)),
-                                ],
-                              ),
+                              child: _buildContentNavigator(controller),
                             ),
                           ),
                         ),
@@ -336,17 +297,29 @@ class SubNavigatorObserver extends NavigatorObserver {
   void didPush(Route route, Route? previousRoute) {
     super.didPush(route, previousRoute);
     if (previousRoute != null) {
-      var routeName = route.settings.name ?? "";
+      final routeName = route.settings.name ?? "";
       AppSubRouter.currentContentRouteName = routeName;
-      Get.find<MainController>().showContent.value = routeName != RoutePath.logo;
+      if (routeName.isNotEmpty && routeName != RoutePath.logo) {
+        AppSubRouter.contentStackDepth++;
+      }
+      if (Get.isRegistered<MainController>()) {
+        Get.find<MainController>().showContent.value = routeName.isNotEmpty && routeName != RoutePath.logo;
+      }
     }
   }
 
   @override
   void didPop(Route route, Route? previousRoute) {
     super.didPop(route, previousRoute);
-    var routeName = previousRoute?.settings.name ?? "";
+    final routeName = previousRoute?.settings.name ?? RoutePath.logo;
     AppSubRouter.currentContentRouteName = routeName;
-    Get.find<MainController>().showContent.value = routeName != RoutePath.logo;
+    if (routeName.isEmpty || routeName == RoutePath.logo) {
+      AppSubRouter.contentStackDepth = 0;
+    } else if (AppSubRouter.contentStackDepth > 0) {
+      AppSubRouter.contentStackDepth--;
+    }
+    if (!AppSubRouter.isReplacingRoot && Get.isRegistered<MainController>()) {
+      Get.find<MainController>().showContent.value = routeName.isNotEmpty && routeName != RoutePath.logo;
+    }
   }
 }

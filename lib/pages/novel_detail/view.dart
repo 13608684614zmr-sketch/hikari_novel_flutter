@@ -185,11 +185,20 @@ class _NovelDetailPageState extends State<NovelDetailPage> {
     }
 
     return AppBar(
-      automaticallyImplyLeading: !context.isDesktop,
+      automaticallyImplyLeading: true,
+      centerTitle: true,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
       systemOverlayStyle: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       backgroundColor: _opacity.value == 0 ? Colors.transparent : Theme.of(context).colorScheme.surface,
-      title: Obx(() => AnimatedOpacity(opacity: _opacity.value, duration: const Duration(milliseconds: 200), child: Text(controller.novelDetail.value!.title))),
-      titleSpacing: context.isDesktop ? 16 : 0,
+      title: Obx(
+        () => AnimatedOpacity(
+          opacity: _opacity.value,
+          duration: const Duration(milliseconds: 200),
+          child: Text(controller.novelDetail.value!.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+      titleSpacing: 8,
       actions: [
         if (context.isDesktop)
           IconButton(onPressed: controller.getNovelDetail, icon: const Icon(Icons.refresh), tooltip: "refresh".tr),

@@ -12,6 +12,7 @@ import 'package:hikari_novel_flutter/common/constants.dart';
 import 'package:hikari_novel_flutter/common/log.dart';
 import 'package:hikari_novel_flutter/common/util.dart';
 import 'package:hikari_novel_flutter/service/api_service.dart';
+import 'package:hikari_novel_flutter/service/search_webview.dart';
 import 'package:hikari_novel_flutter/service/chapter_downloader_service.dart';
 import 'package:hikari_novel_flutter/router/app_pages.dart';
 import 'package:hikari_novel_flutter/router/route_path.dart';
@@ -60,7 +61,15 @@ void main() async {
   }
 
   await _initUserAgent();
-  Get.put(ApiService());
+  final environment = webViewEnvironment;
+  final bool supportsHeadlessSearch =
+      !kIsWeb &&
+      (_isWindows
+          ? environment != null
+          : (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS ||
+              defaultTargetPlatform == TargetPlatform.macOS));
+  Get.put(ApiService(searchPageLoader: supportsHeadlessSearch ? (url) => loadSearchPage(environment, url) : null));
   Get.put(ChapterDownloaderService());
   Get.put(DBService()).init();
   try {

@@ -42,7 +42,7 @@ class BookshelfContentView extends StatelessWidget {
                                 if (controller.isSelectionMode) {
                                   controller.toggleCoverSelection(item.aid);
                                 } else {
-                                  AppSubRouter.toNovelDetail(aid: item.aid);
+                                  AppSubRouter.toNovelDetail(aid: item.aid, resetStack: true);
                                 }
                               },
                               onLongPress: () {

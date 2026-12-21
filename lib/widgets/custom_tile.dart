@@ -84,7 +84,15 @@ class _SliderTileState extends State<SliderTile> {
   @override
   void initState() {
     super.initState();
-    interValue = widget.initValue;
+    interValue = widget.initValue.clamp(widget.min, widget.max);
+  }
+
+  @override
+  void didUpdateWidget(covariant SliderTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initValue != widget.initValue) {
+      interValue = widget.initValue.clamp(widget.min, widget.max);
+    }
   }
 
   @override
@@ -93,8 +101,8 @@ class _SliderTileState extends State<SliderTile> {
       leading: widget.leading,
       title: Row(
         children: [
-          Text(widget.title, style: kBaseTileTitleTextStyle),
-          const Spacer(),
+          Expanded(child: Text(widget.title, style: kBaseTileTitleTextStyle, overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 8),
           Text(interValue.toStringAsFixed(widget.decimalPlaces), style: kBaseTileSubtitleTextStyle),
         ],
       ),
@@ -102,9 +110,9 @@ class _SliderTileState extends State<SliderTile> {
         min: widget.min.toDouble(),
         max: widget.max.toDouble(),
         divisions: widget.divisions,
-        value: interValue.toDouble(),
+        value: interValue.toDouble().clamp(widget.min.toDouble(), widget.max.toDouble()),
         onChanged: (v) => setState(() => interValue = v),
-        onChangeEnd: (v) => widget.onChangeEnd!.call(v),
+        onChangeEnd: (v) => widget.onChangeEnd?.call(v),
       ),
     );
   }

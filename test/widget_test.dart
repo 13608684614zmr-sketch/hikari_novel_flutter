@@ -1,30 +1,29 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:hikari_novel_flutter/main.dart';
+import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/pages/photo/view.dart';
+import 'package:hikari_novel_flutter/widgets/illustration.dart';
+import 'package:photo_view/photo_view.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-  });
+  for (final gallery in [false, true]) {
+    testWidgets('PhotoPage retries a failed image (gallery=$gallery)', (tester) async {
+      addTearDown(Get.reset);
+      await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+      Get.to(
+        () => const PhotoPage(),
+        arguments: {
+          'gallery_mode': gallery,
+          'index': 0,
+          'list': ['data:invalid'],
+          'url': 'data:invalid',
+        },
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('图片加载失败，点击重试'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PhotoView>(find.byType(PhotoView)).imageProvider, const IllustrationProvider('data:invalid', 1));
+      if (gallery) expect(find.text('1 / 1'), findsOneWidget);
+    });
+  }
 }

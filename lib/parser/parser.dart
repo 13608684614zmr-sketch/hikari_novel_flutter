@@ -627,32 +627,53 @@ class Parser {
     return t == '出现错误！' || t == '出現錯誤！';
   }
 
-  ///判断搜索结果是否只有一个
-  static NovelCover? isSearchResultOnlyOne(String html) {
-    try {
-      final Document document = parse(html);
-      final Element? content = document.getElementById('content');
-      if (content == null) return null;
-      final List<Element> divs = content.getElementsByTagName('div')[0].querySelectorAll('div[style="margin:0px auto;overflow:hidden;"]');
-      if (divs.isEmpty) return null;
-      final List<Element> spans = divs[0].getElementsByTagName('span');
-      if (spans.length < 2) return null;
-      final Element span = spans[1];
-      final String? bookHref = span.querySelector('a')?.attributes['href'];
-      if (bookHref == null) return null;
-      final List<Element> tables = content.getElementsByTagName('table');
-      if (tables.isEmpty) return null;
-      final Element table0 = tables[0];
-      final String title = table0.querySelectorAll('span').first.querySelector('b')?.text.trim() ?? '';
-      final String imgUrl = ImageUrlHelper.normalize(content.querySelectorAll('img').first.attributes['src']?.trim() ?? '');
-      final int idx = bookHref.indexOf('bid=');
-      if (idx == -1) return null;
-      final String aid = bookHref.substring(idx + 4);
-
-      return NovelCover(title, imgUrl, aid);
-    } catch (e) {
-      return null;
+  /// 搜索结果可能是书目列表、直接跳转的详情页或站点提示。
+  static List<NovelCover> parseSearchResults(String html) {
+    final document = parse(html);
+    final content = document.getElementById('content');
+    final message = document.querySelector('.blockcontent')?.text.trim() ?? '';
+    final noResults = RegExp(r'没有找到|沒有找到|未找到|没有符合|沒有符合|查无此书|查無此書|共\s*0\s*[条條本部]');
+    if (isError(html)) {
+      if (noResults.hasMatch(message)) return [];
+      throw FormatException(_describeUnexpectedPage(document, '搜索失败'));
     }
+    if (content == null) {
+      if (document.body?.text.trim().toLowerCase() == 'welcome') {
+        throw const FormatException('当前节点只返回了 Welcome 页面，未提供搜索结果。请稍后重试或在设置中切换节点。');
+      }
+      throw FormatException(_describeUnexpectedPage(document, '未收到搜索结果页，请检查登录状态或切换节点'));
+    }
+
+    final detailTitle = content.querySelector('table span b')?.text.trim() ?? '';
+    final detailLink = content.querySelector('a[href*="bid="]')?.attributes['href'];
+    final detailId = Uri.tryParse(detailLink ?? '')?.queryParameters['bid'];
+    if (detailTitle.isNotEmpty && detailId != null && int.tryParse(detailId) != null) {
+      return [NovelCover(detailTitle, ImageUrlHelper.normalize(content.querySelector('img')?.attributes['src'] ?? ''), detailId)];
+    }
+
+    // 同一本书的封面和文字通常各有一个链接，不依赖卡片的内联尺寸。
+    final books = <String, NovelCover>{};
+    for (final link in content.querySelectorAll('a[href]')) {
+      final uri = Uri.tryParse(link.attributes['href']!);
+      if (uri == null) continue;
+      final id =
+          RegExp(r'(?:^|/)book/(\d+)\.htm[l]?$').firstMatch(uri.path)?.group(1) ??
+          (uri.path.endsWith('articleinfo.php') ? uri.queryParameters['id'] ?? uri.queryParameters['aid'] : null);
+      if (id == null || int.tryParse(id) == null) continue;
+      final image = link.querySelector('img');
+      final previous = books[id];
+      final title = [
+        previous?.title,
+        link.attributes['title'],
+        link.text,
+        image?.attributes['alt'],
+      ].whereType<String>().map((s) => s.trim()).firstWhere((s) => s.isNotEmpty, orElse: () => '');
+      final src = image?.attributes['data-src'] ?? image?.attributes['src'];
+      books[id] = NovelCover(title, src == null ? previous?.imageUrl : ImageUrlHelper.normalize(src), id);
+    }
+    final results = books.values.where((book) => book.title.isNotEmpty).toList();
+    if (results.isNotEmpty || noResults.hasMatch(content.text)) return results;
+    throw FormatException(_describeUnexpectedPage(document, '无法识别搜索结果页，请稍后重试'));
   }
 
   static Content getContent(String html) {
@@ -666,19 +687,16 @@ class Parser {
       throw FormatException(_describeUnexpectedPage(document, '未能解析章节正文（缺少 content 节点）'));
     }
 
-    // 提取所有img标签的src属性到List
-    List<String> imgSrcList = [];
-    List<Element> imgElements = contentElement.querySelectorAll('img');
-    for (var img in imgElements) {
-      String? src = img.attributes['src'];
-      if (src != null && src.isNotEmpty) {
-        imgSrcList.add(ImageUrlHelper.normalize(src));
+    contentElement.querySelectorAll('ul#contentdp').forEach((e) => e.remove());
+    final imgSrcList = <String>[];
+    for (final img in contentElement.querySelectorAll('img')) {
+      for (final attribute in ['data-src', 'data-original', 'src']) {
+        final url = ImageUrlHelper.normalize(img.attributes[attribute] ?? '');
+        if (url.isEmpty) continue;
+        imgSrcList.add(url);
+        break;
       }
     }
-
-    // 移除指定元素（比如id=contentdp的ul）
-    contentElement.querySelectorAll('ul#contentdp').forEach((e) => e.remove());
-
     // 去除文本首尾的空行（核心处理）
     // 正则说明：^[\n\s]* 匹配开头的所有换行/空白；[\n\s]*$ 匹配结尾的所有换行/空白
     String trimmedText = contentElement.text.replaceAll(RegExp(r'^[\n\s]*|[\n\s]*$'), '');

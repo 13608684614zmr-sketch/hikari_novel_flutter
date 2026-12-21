@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:battery_plus/battery_plus.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,9 +14,8 @@ import 'package:hikari_novel_flutter/models/reader_shortcuts.dart';
 import 'package:hikari_novel_flutter/models/resource.dart';
 import 'package:hikari_novel_flutter/parser/parser.dart';
 import 'package:hikari_novel_flutter/pages/novel_detail/controller.dart';
+import 'package:hikari_novel_flutter/pages/reader/reader_settings_controller.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as path;
-import 'package:ttf_metadata/ttf_metadata.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:hikari_novel_flutter/service/tts_service.dart';
 
@@ -27,13 +25,15 @@ import '../../models/cat_volume.dart';
 import '../../models/page_state.dart';
 import '../../service/api_service.dart';
 import '../../service/db_service.dart';
-import '../../service/local_storage_service.dart';
 import 'widgets/paper_curl_pager.dart';
+
+export 'reader_settings_controller.dart';
 
 class ReaderController extends GetxController {
   static const MethodChannel _volumeKeyChannel = MethodChannel('hikari/reader_volume_keys');
   static const MethodChannel _desktopWindowChannel = MethodChannel('hikari/desktop_window');
   final _novelDetailController = Get.find<NovelDetailController>();
+  final ReaderSettingsController _settings = ReaderSettingsController.instance;
 
   late List<CatVolume> catalogue;
   late String aid;
@@ -66,10 +66,9 @@ class ReaderController extends GetxController {
   RxBool isDesktopFullscreen = false.obs;
   RxBool showCatalogueDrawer = false.obs;
   RxBool showSettingsDrawer = false.obs;
-  Rx<ReaderShortcutConfig> shortcutConfig = ReaderShortcutConfig.fromJsonString(LocalStorageService.instance.getReaderShortcutsJson()).obs;
-  RxList<Map<String, String>> installedSystemFonts = <Map<String, String>>[].obs;
-  RxBool isLoadingSystemFonts = false.obs;
-  bool _systemFontsLoaded = false;
+  Rx<ReaderShortcutConfig> get shortcutConfig => _settings.shortcutConfig;
+  RxList<Map<String, String>> get installedSystemFonts => _settings.installedSystemFonts;
+  RxBool get isLoadingSystemFonts => _settings.isLoadingSystemFonts;
 
   static String _formatClock(DateTime time) {
     final h = time.hour.toString().padLeft(2, '0');
@@ -79,7 +78,7 @@ class ReaderController extends GetxController {
 
   Rx<PageState> pageState = Rx(PageState.loading);
 
-  Rx<ReaderSettingsState> readerSettingsState = Rx(ReaderSettingsState.init());
+  Rx<ReaderSettingsState> get readerSettingsState => _settings.readerSettingsState;
 
   ///阅读界面显示操作栏
   RxBool showBar = false.obs;
@@ -116,15 +115,15 @@ class ReaderController extends GetxController {
 
   String errorMsg = "";
 
-  RxBool isFontFileAvailable = false.obs;
+  RxBool get isFontFileAvailable => _settings.isFontFileAvailable;
 
-  Rxn<Color> currentTextColor = Rxn();
+  Rxn<Color> get currentTextColor => _settings.currentTextColor;
 
-  Rxn<Color> currentBgColor = Rxn();
+  Rxn<Color> get currentBgColor => _settings.currentBgColor;
 
-  String? textFamilyName;
+  String? get textFamilyName => _settings.textFamilyName;
 
-  Rxn<String> currentBgImagePath = Rxn();
+  Rxn<String> get currentBgImagePath => _settings.currentBgImagePath;
 
   @override
   void onInit() async {
@@ -268,52 +267,13 @@ class ReaderController extends GetxController {
     }
   }
 
-  void updateShortcut(ReaderShortcutAction action, ShortcutBinding binding) {
-    final updated = shortcutConfig.value.withBinding(action, binding);
-    shortcutConfig.value = updated;
-    LocalStorageService.instance.setReaderShortcutsJson(updated.toJsonString());
-  }
+  void updateShortcut(ReaderShortcutAction action, ShortcutBinding binding) => _settings.updateShortcut(action, binding);
 
-  void resetShortcuts() {
-    final defaults = ReaderShortcutConfig.defaults();
-    shortcutConfig.value = defaults;
-    LocalStorageService.instance.setReaderShortcutsJson(defaults.toJsonString());
-  }
+  void resetShortcuts() => _settings.resetShortcuts();
 
-  Future<void> loadInstalledSystemFonts({bool force = false}) async {
-    if (kIsWeb || !Platform.isWindows) return;
-    if (_systemFontsLoaded && !force) return;
-    if (isLoadingSystemFonts.value) return;
-    isLoadingSystemFonts.value = true;
-    try {
-      final raw = await _desktopWindowChannel.invokeMethod<List<dynamic>>('getInstalledFonts');
-      final list = <Map<String, String>>[];
-      if (raw != null) {
-        for (final item in raw) {
-          if (item is Map) {
-            final family = item['family']?.toString().trim() ?? '';
-            final displayName = item['displayName']?.toString().trim() ?? family;
-            if (family.isNotEmpty) {
-              list.add({'family': family, 'displayName': displayName});
-            }
-          }
-        }
-      }
-      installedSystemFonts.assignAll(list);
-      _systemFontsLoaded = true;
-    } catch (e) {
-      Log.e("loadInstalledSystemFonts failed: $e");
-    } finally {
-      isLoadingSystemFonts.value = false;
-    }
-  }
+  Future<void> loadInstalledSystemFonts({bool force = false}) => _settings.loadInstalledSystemFonts(force: force);
 
-  Future<void> selectSystemFont(String? family) async {
-    await deleteFontDir();
-    changeReaderTextStyleFilePath(null);
-    changeReaderTextFamily(family);
-    isFontFileAvailable.value = false;
-  }
+  Future<void> selectSystemFont(String? family) => _settings.selectSystemFont(family);
 
   //获取初始页面位置
   int getInitLocation() {
@@ -518,30 +478,19 @@ class ReaderController extends GetxController {
     );
   }
 
-  void changeFontSize(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(fontSize: value);
-    LocalStorageService.instance.setReaderFontSize(value);
-  }
+  void changeFontSize(double value) => _settings.changeFontSize(value);
 
-  void changeLineSpacing(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(lineSpacing: value);
-    LocalStorageService.instance.setReaderLineSpacing(value);
-  }
+  void changeLineSpacing(double value) => _settings.changeLineSpacing(value);
 
   void changeReaderDirection(ReaderDirection d) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(direction: d);
-    LocalStorageService.instance.setReaderDirection(d);
+    _settings.changeReaderDirection(d);
     _setVolumeKeyHandlingEnabled(_volumeKeyPageTurningEnabled);
   }
 
-  void changeReaderPageTurningAnimation(bool enabled) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(pageTurningAnimation: enabled);
-    LocalStorageService.instance.setReaderPageTurningAnimation(enabled);
-  }
+  void changeReaderPageTurningAnimation(bool enabled) => _settings.changeReaderPageTurningAnimation(enabled);
 
   void changeReaderVolumeKeyPageTurning(bool enabled) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(volumeKeyPageTurning: enabled);
-    LocalStorageService.instance.setReaderVolumeKeyPageTurning(enabled);
+    _settings.changeReaderVolumeKeyPageTurning(enabled);
     _setVolumeKeyHandlingEnabled(_volumeKeyPageTurningEnabled);
   }
 
@@ -557,45 +506,25 @@ class ReaderController extends GetxController {
   }
 
   void changeReaderWakeLock(bool enabled) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(wakeLock: enabled);
+    _settings.changeReaderWakeLock(enabled);
     _safeToggleWakeLock(enabled);
-    LocalStorageService.instance.setReaderWakeLock(enabled);
   }
 
-  void changeLeftMargin(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(leftMargin: value);
-    LocalStorageService.instance.setReaderLeftMargin(value);
-  }
+  void changeLeftMargin(double value) => _settings.changeLeftMargin(value);
 
-  void changeTopMargin(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(topMargin: value);
-    LocalStorageService.instance.setReaderTopMargin(value);
-  }
+  void changeTopMargin(double value) => _settings.changeTopMargin(value);
 
-  void changeRightMargin(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(rightMargin: value);
-    LocalStorageService.instance.setReaderRightMargin(value);
-  }
+  void changeRightMargin(double value) => _settings.changeRightMargin(value);
 
-  void changeBottomMargin(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(bottomMargin: value);
-    LocalStorageService.instance.setReaderBottomMargin(value);
-  }
+  void changeBottomMargin(double value) => _settings.changeBottomMargin(value);
 
-  void changeDualPageMode(DualPageMode mode) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(dualPageMode: mode);
-    LocalStorageService.instance.setReaderDualPageMode(mode);
-  }
+  void changeDualPageMode(DualPageMode mode) => _settings.changeDualPageMode(mode);
 
-  void changeDualPageSpacing(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(dualPageSpacing: value);
-    LocalStorageService.instance.setReaderDualPageSpacing(value);
-  }
+  void changeDualPageSpacing(double value) => _settings.changeDualPageSpacing(value);
 
   void changeImmersionMode(bool enabled) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(immersionMode: enabled);
+    _settings.changeImmersionMode(enabled);
     _applyReaderSystemUi(enabled);
-    LocalStorageService.instance.setReaderImmersionMode(enabled);
   }
 
   void _applyReaderSystemUi(bool immersive) {
@@ -617,244 +546,49 @@ class ReaderController extends GetxController {
     );
   }
 
-  void changeShowStatusBar(bool enabled) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(showStatusBar: enabled);
-    LocalStorageService.instance.setReaderStatusBar(enabled);
-  }
+  void changeShowStatusBar(bool enabled) => _settings.changeShowStatusBar(enabled);
 
-  void changeReaderTextStyleFilePath(String? path) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(
-      textStyleFilePath: path,
-      clearTextStyleFilePath: path == null,
-    );
-    LocalStorageService.instance.setReaderTextStyleFilePath(path);
-  }
+  void changeReaderTextStyleFilePath(String? filePath) => _settings.changeReaderTextStyleFilePath(filePath);
 
-  void changeReaderTextFamily(String? family) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(
-      textFamily: family,
-      clearTextFamily: family == null,
-    );
-    LocalStorageService.instance.setReaderTextFamily(family);
-  }
+  void changeReaderTextFamily(String? family) => _settings.changeReaderTextFamily(family);
 
-  void changeReaderDayTextColor(Color? color) {
-    currentTextColor.value = color;
-    LocalStorageService.instance.setReaderDayTextColor(color);
-  }
+  void changeReaderDayTextColor(Color? color) => _settings.changeReaderDayTextColor(color);
 
-  void changeReaderNightTextColor(Color? color) {
-    currentTextColor.value = color;
-    LocalStorageService.instance.setReaderNightTextColor(color);
-  }
+  void changeReaderNightTextColor(Color? color) => _settings.changeReaderNightTextColor(color);
 
-  void changeReaderDayBgColor(Color? color) {
-    currentBgColor.value = color;
-    LocalStorageService.instance.setReaderDayBgColor(color);
-  }
+  void changeReaderDayBgColor(Color? color) => _settings.changeReaderDayBgColor(color);
 
-  void changeReaderNightBgColor(Color? color) {
-    currentBgColor.value = color;
-    LocalStorageService.instance.setReaderNightBgColor(color);
-  }
+  void changeReaderNightBgColor(Color? color) => _settings.changeReaderNightBgColor(color);
 
-  void changeReaderDayBgImage(String? path) {
-    currentBgImagePath.value = path;
-    LocalStorageService.instance.setReaderDayBgImage(path);
-  }
+  void changeReaderDayBgImage(String? filePath) => _settings.changeReaderDayBgImage(filePath);
 
-  void changeReaderNightBgImage(String? path) {
-    currentBgImagePath.value = path;
-    LocalStorageService.instance.setReaderNightBgImage(path);
-  }
+  void changeReaderNightBgImage(String? filePath) => _settings.changeReaderNightBgImage(filePath);
 
-  void changeReaderParaIndent(int value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(readerParaIndent: value);
-    LocalStorageService.instance.setReaderParaIndent(value);
-  }
+  void changeReaderParaIndent(int value) => _settings.changeReaderParaIndent(value);
 
-  void changeReaderParaSpacing(int value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(readerParaSpacing: value);
-    LocalStorageService.instance.setReaderParaSpacing(value);
-  }
+  void changeReaderParaSpacing(int value) => _settings.changeReaderParaSpacing(value);
 
-  void changeReaderBottomStatusBarHorizontalSpacing(int value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(readerBottomStatusBarHorizontalSpacing: value);
-    LocalStorageService.instance.setReaderBottomStatusBarHorizontalSpacing(value);
-  }
+  void changeReaderBottomStatusBarHorizontalSpacing(int value) => _settings.changeReaderBottomStatusBarHorizontalSpacing(value);
 
-  void changeReaderMaxContentWidth(double value) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(maxContentWidth: value);
-    LocalStorageService.instance.setReaderMaxContentWidth(value);
-  }
+  void changeReaderMaxContentWidth(double value) => _settings.changeReaderMaxContentWidth(value);
 
-  void getTextColor() {
-    if (Get.context?.isDarkMode ?? false) {
-      currentTextColor.value = LocalStorageService.instance.getReaderNightTextColor();
-    } else {
-      currentTextColor.value = LocalStorageService.instance.getReaderDayTextColor();
-    }
-  }
+  void getTextColor() => _settings.syncThemeColors(Get.context?.isDarkMode ?? false);
 
-  void getBgColor() {
-    if (Get.context?.isDarkMode ?? false) {
-      currentBgColor.value = LocalStorageService.instance.getReaderNightBgColor();
-    } else {
-      currentBgColor.value = LocalStorageService.instance.getReaderDayBgColor();
-    }
-  }
+  void getBgColor() => _settings.syncThemeColors(Get.context?.isDarkMode ?? false);
 
-  Future<bool?> pickTextStyleFile() async {
-    try {
-      final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['ttf', 'otf']);
-      if (file == null) return null; // 用户取消
+  Future<bool?> pickTextStyleFile() => _settings.pickTextStyleFile();
 
-      final tempPath = file.path!;
+  Future<void> deleteFontDir() => _settings.deleteFontDir();
 
-      await deleteFontDir();
+  void checkFontFile(bool showDialog) => _settings.checkFontFile(showDialog);
 
-      final srcFile = File(tempPath);
-      final ext = path.extension(tempPath);
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final fileName = "font_$timestamp$ext";
-      final appDir = await getApplicationSupportDirectory();
-      final destDir = Directory('${appDir.path}/font');
-      await destDir.create(recursive: true);
-      final destPath = '${destDir.path}/$fileName';
-      final destFile = await srcFile.copy(destPath);
+  void getBgImage() => _settings.syncThemeColors(Get.context?.isDarkMode ?? false);
 
-      final bytes = await File(tempPath).readAsBytes();
-      textFamilyName = TtfMetadata(TtfDataSource(byteData: bytes)).fontName;
+  Future<bool?> pickBgImageFile(bool isDark) => _settings.pickBgImageFile(isDark);
 
-      await _loadFont(destFile);
+  Future<void> clearReaderBgImage(bool isDark) => _settings.clearReaderBgImage(isDark);
 
-      changeReaderTextStyleFilePath(destPath);
-      changeReaderTextFamily(textFamilyName!);
-
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  Future<void> _loadFont(File file) async {
-    final bytes = await file.readAsBytes();
-    textFamilyName = TtfMetadata(TtfDataSource(byteData: bytes)).fontName;
-    final loader = FontLoader(textFamilyName!)..addFont(Future.value(ByteData.view(bytes.buffer)));
-    await loader.load();
-  }
-
-  Future<void> deleteFontDir() async {
-    final appDir = await getApplicationSupportDirectory();
-    final fontsDir = Directory('${appDir.path}/font');
-
-    if (await fontsDir.exists()) {
-      await fontsDir.delete(recursive: true);
-    }
-  }
-
-  //检查字体文件是否存在
-  void checkFontFile(bool showDialog) async {
-    if (readerSettingsState.value.textStyleFilePath != null && readerSettingsState.value.textFamily != null) {
-      final result = await File(readerSettingsState.value.textStyleFilePath!).exists();
-      if (result) {
-        await _loadFont(File(readerSettingsState.value.textStyleFilePath!));
-        isFontFileAvailable.value = true;
-      } else {
-        await deleteFontDir();
-        changeReaderTextFamily(null);
-        changeReaderTextStyleFilePath(null);
-        isFontFileAvailable.value = false;
-
-        if (showDialog) {
-          Get.dialog(
-            AlertDialog(
-              icon: Icon(Icons.warning_amber_outlined),
-              title: Text("warning".tr),
-              content: Text("no_font_file_tip".tr),
-              actions: [TextButton(onPressed: Get.back, child: Text("confirm".tr))],
-            ),
-          );
-        }
-      }
-    } else {
-      isFontFileAvailable.value = false;
-    }
-  }
-
-  void getBgImage() {
-    if (Get.context?.isDarkMode ?? false) {
-      currentBgImagePath.value = LocalStorageService.instance.getReaderNightBgImage();
-    } else {
-      currentBgImagePath.value = LocalStorageService.instance.getReaderDayBgImage();
-    }
-  }
-
-  Future<bool?> pickBgImageFile(bool isDark) async {
-    try {
-      final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['jpg', 'png', 'jpeg']);
-      if (file == null) return null; // 用户取消
-
-      final tempPath = file.path!;
-
-      final srcFile = File(tempPath);
-      final ext = path.extension(tempPath);
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final fileName = isDark ? "night_$timestamp$ext" : "day_$timestamp$ext";
-      final appDir = await getApplicationSupportDirectory();
-      final destDir = Directory('${appDir.path}/bgImage');
-      if (!await destDir.exists()) {
-        await destDir.create(recursive: true);
-      }
-      final destPath = '${destDir.path}/$fileName';
-      await srcFile.copy(destPath);
-      final oldPath = isDark ? LocalStorageService.instance.getReaderNightBgImage() : LocalStorageService.instance.getReaderDayBgImage();
-      await _deleteStoredBgImageFile(oldPath);
-
-      if (isDark) {
-        changeReaderNightBgImage(destPath);
-      } else {
-        changeReaderDayBgImage(destPath);
-      }
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  Future<void> clearReaderBgImage(bool isDark) async {
-    final oldPath = isDark ? LocalStorageService.instance.getReaderNightBgImage() : LocalStorageService.instance.getReaderDayBgImage();
-    await _deleteStoredBgImageFile(oldPath);
-
-    if (isDark) {
-      changeReaderNightBgImage(null);
-    } else {
-      changeReaderDayBgImage(null);
-    }
-  }
-
-  Future<void> _deleteStoredBgImageFile(String? filePath) async {
-    if (filePath == null || filePath.isEmpty) return;
-
-    final appDir = await getApplicationSupportDirectory();
-    final bgDirPath = path.normalize(path.join(appDir.path, 'bgImage'));
-    final targetPath = path.normalize(filePath);
-    if (!path.isWithin(bgDirPath, targetPath)) return;
-
-    final file = File(targetPath);
-    if (await file.exists()) {
-      await file.delete();
-    }
-  }
-
-  Future<void> deleteBgImageDir() async {
-    final appDir = await getApplicationSupportDirectory();
-    final fontsDir = Directory('${appDir.path}/bgImage');
-
-    if (await fontsDir.exists()) {
-      await fontsDir.delete(recursive: true);
-    }
-  }
+  Future<void> deleteBgImageDir() => _settings.deleteBgImageDir();
 }
 
 ///查找目标字符串在二维列表中出现的位置
@@ -875,163 +609,4 @@ List<int>? _findIndexPositionInCatalogue(Map<String, dynamic> args) {
     }
   }
   return null;
-}
-
-class ReaderSettingsState {
-  final ReaderDirection direction;
-  final bool pageTurningAnimation;
-  final bool volumeKeyPageTurning;
-  final bool wakeLock;
-  final DualPageMode dualPageMode;
-  final double dualPageSpacing;
-  final bool immersionMode;
-  final bool showStatusBar;
-  final double fontSize;
-  final double lineSpacing;
-  final double leftMargin;
-  final double topMargin;
-  final double rightMargin;
-  final double bottomMargin;
-  final Color? textColor;
-  final Color? bgColor;
-  final String? textStyleFilePath;
-  final String? textFamily;
-  final String? bgImagePath;
-  final String? readerDayBgImage;
-  final String? readerNightBgImage;
-  final Color? readerDayTextColor;
-  final Color? readerNightTextColor;
-  final Color? readerDayBgColor;
-  final Color? readerNightBgColor;
-  final int readerParaIndent;
-  final int readerParaSpacing;
-  final int readerBottomStatusBarHorizontalSpacing;
-  final double maxContentWidth;
-
-  ReaderSettingsState({
-    required this.direction,
-    required this.pageTurningAnimation,
-    required this.volumeKeyPageTurning,
-    required this.wakeLock,
-    required this.dualPageMode,
-    required this.dualPageSpacing,
-    required this.immersionMode,
-    required this.showStatusBar,
-    required this.fontSize,
-    required this.lineSpacing,
-    required this.leftMargin,
-    required this.topMargin,
-    required this.rightMargin,
-    required this.bottomMargin,
-    required this.textColor,
-    required this.bgColor,
-    required this.textStyleFilePath,
-    required this.textFamily,
-    required this.bgImagePath,
-    required this.readerDayBgImage,
-    required this.readerNightBgImage,
-    required this.readerDayTextColor,
-    required this.readerNightTextColor,
-    required this.readerDayBgColor,
-    required this.readerNightBgColor,
-    required this.readerParaIndent,
-    required this.readerParaSpacing,
-    required this.readerBottomStatusBarHorizontalSpacing,
-    required this.maxContentWidth,
-  });
-
-  ReaderSettingsState copyWith({
-    ReaderDirection? direction,
-    bool? pageTurningAnimation,
-    bool? volumeKeyPageTurning,
-    bool? wakeLock,
-    DualPageMode? dualPageMode,
-    double? dualPageSpacing,
-    bool? immersionMode,
-    bool? showStatusBar,
-    double? fontSize,
-    double? lineSpacing,
-    double? leftMargin,
-    double? topMargin,
-    double? rightMargin,
-    double? bottomMargin,
-    Color? textColor,
-    Color? bgColor,
-    String? textStyleFilePath,
-    bool clearTextStyleFilePath = false,
-    String? textFamily,
-    bool clearTextFamily = false,
-    String? bgImagePath,
-    String? readerDayBgImage,
-    String? readerNightBgImage,
-    Color? readerDayTextColor,
-    Color? readerNightTextColor,
-    Color? readerDayBgColor,
-    Color? readerNightBgColor,
-    int? readerParaIndent,
-    int? readerParaSpacing,
-    int? readerBottomStatusBarHorizontalSpacing,
-    double? maxContentWidth,
-  }) => ReaderSettingsState(
-    direction: direction ?? this.direction,
-    pageTurningAnimation: pageTurningAnimation ?? this.pageTurningAnimation,
-    volumeKeyPageTurning: volumeKeyPageTurning ?? this.volumeKeyPageTurning,
-    wakeLock: wakeLock ?? this.wakeLock,
-    dualPageMode: dualPageMode ?? this.dualPageMode,
-    dualPageSpacing: dualPageSpacing ?? this.dualPageSpacing,
-    immersionMode: immersionMode ?? this.immersionMode,
-    showStatusBar: showStatusBar ?? this.showStatusBar,
-    fontSize: fontSize ?? this.fontSize,
-    lineSpacing: lineSpacing ?? this.lineSpacing,
-    leftMargin: leftMargin ?? this.leftMargin,
-    topMargin: topMargin ?? this.topMargin,
-    rightMargin: rightMargin ?? this.rightMargin,
-    bottomMargin: bottomMargin ?? this.bottomMargin,
-    textColor: textColor ?? this.textColor,
-    bgColor: bgColor ?? this.bgColor,
-    textStyleFilePath: clearTextStyleFilePath ? null : (textStyleFilePath ?? this.textStyleFilePath),
-    textFamily: clearTextFamily ? null : (textFamily ?? this.textFamily),
-    bgImagePath: bgImagePath ?? this.bgImagePath,
-    readerDayBgImage: readerDayBgImage ?? this.readerDayBgImage,
-    readerNightBgImage: readerNightBgImage ?? this.readerNightBgImage,
-    readerDayTextColor: readerDayTextColor ?? this.readerDayTextColor,
-    readerNightTextColor: readerNightTextColor ?? this.readerNightTextColor,
-    readerDayBgColor: readerDayBgColor ?? this.readerDayBgColor,
-    readerNightBgColor: readerNightBgColor ?? this.readerNightBgColor,
-    readerParaIndent: readerParaIndent ?? this.readerParaIndent,
-    readerParaSpacing: readerParaSpacing ?? this.readerParaSpacing,
-    readerBottomStatusBarHorizontalSpacing: readerBottomStatusBarHorizontalSpacing ?? this.readerBottomStatusBarHorizontalSpacing,
-    maxContentWidth: maxContentWidth ?? this.maxContentWidth,
-  );
-
-  ReaderSettingsState.init()
-    : direction = LocalStorageService.instance.getReaderDirection(),
-      pageTurningAnimation = LocalStorageService.instance.getReaderPageTurningAnimation(),
-      volumeKeyPageTurning = LocalStorageService.instance.getReaderVolumeKeyPageTurning(),
-      wakeLock = LocalStorageService.instance.getReaderWakeLock(),
-      dualPageMode = LocalStorageService.instance.getReaderDualPageMode(),
-      dualPageSpacing = LocalStorageService.instance.getReaderDualPageSpacing(),
-      immersionMode = LocalStorageService.instance.getReaderImmersionMode(),
-      showStatusBar = LocalStorageService.instance.getReaderStatusBar(),
-      fontSize = LocalStorageService.instance.getReaderFontSize(),
-      lineSpacing = LocalStorageService.instance.getReaderLineSpacing(),
-      leftMargin = LocalStorageService.instance.getReaderLeftMargin(),
-      topMargin = LocalStorageService.instance.getReaderTopMargin(),
-      rightMargin = LocalStorageService.instance.getReaderRightMargin(),
-      bottomMargin = LocalStorageService.instance.getReaderBottomMargin(),
-      textColor = LocalStorageService.instance.getReaderDayTextColor(),
-      bgColor = LocalStorageService.instance.getReaderDayBgColor(),
-      textStyleFilePath = LocalStorageService.instance.getReaderTextStyleFilePath(),
-      textFamily = LocalStorageService.instance.getReaderTextFamily(),
-      bgImagePath = LocalStorageService.instance.getReaderDayBgImage(),
-      readerDayBgImage = LocalStorageService.instance.getReaderDayBgImage(),
-      readerNightBgImage = LocalStorageService.instance.getReaderNightBgImage(),
-      readerDayTextColor = LocalStorageService.instance.getReaderDayTextColor(),
-      readerNightTextColor = LocalStorageService.instance.getReaderNightTextColor(),
-      readerDayBgColor = LocalStorageService.instance.getReaderDayBgColor(),
-      readerNightBgColor = LocalStorageService.instance.getReaderNightBgColor(),
-      readerParaIndent = LocalStorageService.instance.getReaderParaIndent(),
-      readerParaSpacing = LocalStorageService.instance.getReaderParaSpacing(),
-      readerBottomStatusBarHorizontalSpacing = LocalStorageService.instance.getReaderBottomStatusBarHorizontalSpacing(),
-      maxContentWidth = LocalStorageService.instance.getReaderMaxContentWidth();
 }

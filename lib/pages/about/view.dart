@@ -38,16 +38,10 @@ class AboutPage extends StatelessWidget {
             ),
           ),
           NormalTile(
-            title: "Github",
+            title: "GitHub",
             leading: const Icon(Icons.code),
             trailing: const Icon(Icons.open_in_new),
-            onTap: () => launchUrl(Uri.parse("https://github.com/15dd/hikari_novel_flutter")),
-          ),
-          NormalTile(
-            title: "Telegram",
-            leading: const Icon(Icons.group),
-            trailing: const Icon(Icons.open_in_new),
-            onTap: () => launchUrl(Uri.parse("https://t.me/+CUSABNkX5U83NGNl")),
+            onTap: () => launchUrl(Uri.parse("https://github.com/13608684614zmr-sketch/hikari_novel_flutter")),
           ),
         ],
       ),

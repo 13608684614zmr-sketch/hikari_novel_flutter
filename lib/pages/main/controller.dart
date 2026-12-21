@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/util.dart';
 import 'package:hikari_novel_flutter/pages/bookshelf/view.dart';
 import 'package:hikari_novel_flutter/pages/my/view.dart';
+import 'package:hikari_novel_flutter/pages/reader/reader_settings_controller.dart';
 import 'package:hikari_novel_flutter/service/local_storage_service.dart';
 
 import '../home/view.dart';
@@ -48,6 +49,9 @@ class MainController extends GetxController {
     themeMode.value = next;
     LocalStorageService.instance.setThemeMode(next);
     Get.changeThemeMode(next);
+    if (Get.isRegistered<ReaderSettingsController>()) {
+      Get.find<ReaderSettingsController>().syncThemeColors(next == ThemeMode.dark);
+    }
     Get.forceAppUpdate();
   }
 }

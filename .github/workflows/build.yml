@@ -155,7 +155,7 @@ jobs:
       - name: Get packages & run unit tests
         run: |
           flutter pub get
-          flutter test test/login_parser_test.dart
+          flutter test
 
       - name: Build Android Release APK
         run: flutter build apk --release
@@ -221,12 +221,19 @@ jobs:
           ls -lh release_assets/
 
           cat << 'EOF' > release_notes.md
-          ### 本次更新内容
-          - **竖向阅读滑动流畅度优化**：替换 `EasyRefresh` 回弹物理为 Android 原生滚动物理与轻量边缘拉动切章，移除每段 `WidgetSpan` 与重复 `RepaintBoundary`，减少滚动期间状态栏/进度条重建，并启用设备最高刷新率。
-          - **登录与解析稳定性修复**：保留完整域下 Cookie、修复重定向拼接与空值断言（`Null check operator`）问题，并针对 `www.wenku8.cc` 适配原生 GBK。
-          - **「分类」与「排行榜」体验改进**：分类页新增「全部」主题并默认打开即按更新查看（不选主题也可切换按更新/热门/完结/动画化）；排行榜默认自动加载最近更新。
-          - **真实设备 UA**：启动时自动读取设备真实系统 WebView 默认 UA，并取消登录页硬编码桌面 UA 覆盖。
-          - **多平台支持**：新增 Windows x64 绿色版与 iOS / iPad mini 4（iPadOS 15.0+）未签名 IPA 构建。
+          ### 本次更新内容（v0.5.0-beta.2+17）
+          - **全平台搜索失效修复（Android / iOS / Windows）**：
+            - 修复 `www.wenku8.cc` 搜索接口在独立 HTTP 客户端下只返回 `Welcome`、以及首屏多传 `&page=1` 导致结果异常的问题；现已全平台（Windows WebView2 / Android WebView / iOS WKWebView）统一复用原生 WebView 环境加载搜索结果，并兼容单结果重定向与异常页提示/重试。
+          - **全平台章节插图加载修复**：
+            - 补齐插图地址规范化、镜像域名 `pic.777743.xyz` → `pic.wenku8.com` 自动回退、磁盘缓存与失败点击重试，Windows 端支持自动读取系统 HTTPS 代理。
+          - **桌面端分栏与阅读体验升级**：
+            - 双栏切换加入 240ms 平滑过渡动画（拖拽分隔线保持实时跟手）；移除右侧面板顶部冗余边栏与 `×` 按钮，左侧切页自动重置右侧根路由，点击左上角返回箭头直接从双栏回到单栏。
+            - 小说详情页返回箭头直接叠放在模糊封面左上角，下滑后书名居中显示；分类/排行/完结/搜索支持滚轮无限自动加载并合并为统一刷新按钮。
+            - 阅读器极简化：保留右上角全屏与底部悬浮进度条，目录/设置/快捷键等收纳至右键菜单，支持自定义快捷键并持久化。
+          - **设置界面重做与同步**：
+            - 表层「设置」窗口新增完整阅读设置分页（常规 / 阅读含快捷键 / 阅读主题 / 听书 / 边距），与阅读器内实时互通。
+            - 改为原地内联展开式选项，合并「字体与文字颜色」「背景颜色与背景图片」，内置快捷调色板与调色盘；Windows 支持 DirectWrite 枚举已安装系统字体并搜索预览。
+            - 关于页面 GitHub 链接已更新至当前仓库，并移除 Telegram 群组入口。
 
           ### 下载说明
           - **Android**：下载 `*-Android-universal.apk` 直接安装。

@@ -36,7 +36,10 @@ class _NovelCoverCardState extends State<NovelCoverCard> {
           duration: const Duration(milliseconds: 120),
           child: InkWell(
             borderRadius: BorderRadius.circular(kCardBorderRadius),
-            onTap: () => AppSubRouter.toNovelDetail(aid: widget.novelCover.aid),
+            onTap: () {
+              final isInsideSubPane = Navigator.maybeOf(context) == AppSubRouter.subNavigatorKey?.currentState;
+              AppSubRouter.toNovelDetail(aid: widget.novelCover.aid, resetStack: !isInsideSubPane);
+            },
             child: Card(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(kCardBorderRadius),

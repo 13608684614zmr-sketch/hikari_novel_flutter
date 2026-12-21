@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
-import '../../../common/constants.dart';
+import '../../../widgets/illustration.dart';
 import '../../../common/extension.dart';
 import '../../../router/route_path.dart';
 
@@ -574,20 +574,7 @@ class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerPro
         child: GestureDetector(
           onDoubleTap: () => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": images, "index": index}),
           onLongPress: () => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": images, "index": index}),
-          child: CachedNetworkImage(
-            width: double.infinity,
-            imageUrl: url,
-            httpHeaders: kUserAgent,
-            fit: BoxFit.fitWidth,
-            memCacheWidth: cacheWidth,
-            maxWidthDiskCache: cacheWidth,
-            fadeInDuration: const Duration(milliseconds: 120),
-            progressIndicatorBuilder: (context, url, progress) => SizedBox(
-              height: 240,
-              child: Center(child: CircularProgressIndicator(value: progress.progress)),
-            ),
-            errorWidget: (context, url, error) => Column(children: [const Icon(Icons.error_outline), Text(error.toString())]),
-          ),
+          child: Illustration(url, cacheWidth: cacheWidth),
         ),
       ),
     );

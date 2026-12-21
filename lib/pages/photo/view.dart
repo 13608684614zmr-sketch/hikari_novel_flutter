@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -6,10 +5,19 @@ import 'package:hikari_novel_flutter/pages/photo/controller.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 
-import '../../common/constants.dart';
+import '../../widgets/illustration.dart';
 
-class PhotoPage extends StatelessWidget {
-  PhotoPage({super.key});
+class PhotoPage extends StatefulWidget {
+  const PhotoPage({super.key});
+
+  @override
+  State<PhotoPage> createState() => _PhotoPageState();
+}
+
+class _PhotoPageState extends State<PhotoPage> {
+  final attempts = <int, int>{};
+
+  Widget _retry(int index) => IllustrationRetry(() => setState(() => attempts[index] = (attempts[index] ?? 0) + 1));
 
   final controller = Get.put(PhotoController());
 
@@ -61,7 +69,10 @@ class PhotoPage extends StatelessWidget {
                       scrollPhysics: const BouncingScrollPhysics(),
                       itemCount: galleryList.length,
                       builder: (_, index) {
-                        return PhotoViewGalleryPageOptions(imageProvider: CachedNetworkImageProvider(galleryList[index], headers: kUserAgent));
+                        return PhotoViewGalleryPageOptions(
+                          imageProvider: IllustrationProvider(galleryList[index], attempts[index] ?? 0),
+                          errorBuilder: (_, _, _) => _retry(index),
+                        );
                       },
                       loadingBuilder: (context, progress) => Center(child: CircularProgressIndicator(value: _calcProgress(progress))),
                       pageController: controller.pageController,
@@ -79,13 +90,7 @@ class PhotoPage extends StatelessWidget {
                                 fontSize: 14,
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,
-                                shadows: [
-                                  Shadow(
-                                    color: Colors.black.withValues(alpha: 0.6),
-                                    offset: const Offset(1, 1),
-                                    blurRadius: 6,
-                                  ),
-                                ],
+                                shadows: [Shadow(color: Colors.black.withValues(alpha: 0.6), offset: const Offset(1, 1), blurRadius: 6)],
                               ),
                             ),
                           ),
@@ -95,7 +100,8 @@ class PhotoPage extends StatelessWidget {
                   ],
                 )
               : PhotoView(
-                  imageProvider: CachedNetworkImageProvider(Get.arguments["url"], headers: kUserAgent),
+                  imageProvider: IllustrationProvider(Get.arguments["url"], attempts[0] ?? 0),
+                  errorBuilder: (_, _, _) => _retry(0),
                   loadingBuilder: (context, progress) => Center(child: CircularProgressIndicator(value: _calcProgress(progress))),
                 ),
         ),

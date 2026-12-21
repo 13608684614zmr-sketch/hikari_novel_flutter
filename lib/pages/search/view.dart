@@ -171,7 +171,19 @@ class SearchPage extends StatelessWidget {
             Obx(
               () => Offstage(
                 offstage: controller.pageState.value != PageState.error,
-                child: Center(child: Text(controller.errorMsg)),
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(controller.errorMsg, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(onPressed: () => controller.getPage(false), icon: const Icon(Icons.refresh), label: Text('retry'.tr)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
             Obx(

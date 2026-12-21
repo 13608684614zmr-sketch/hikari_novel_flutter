@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -25,6 +27,9 @@ class SearchController extends GetxController {
 
   String errorMsg = "";
 
+  int _generation = 0;
+  String _keyword = '';
+  int _mode = 0;
   int _maxNum = 1;
   int _index = 0;
   final RxBool isLoadingMore = false.obs;
@@ -64,9 +69,14 @@ class SearchController extends GetxController {
   Future<IndicatorResult> getPage(bool loadMore) async {
     if (loadMore && isLoadingMore.value) return IndicatorResult.none;
     if (!loadMore) {
+      final keyword = keywordController.text.trim();
+      if (keyword.isEmpty) return IndicatorResult.none;
+      _generation++;
+      _keyword = keyword;
+      _mode = searchMode.value;
       isLoadingMore.value = false;
       pageState.value = PageState.loading;
-      DBService.instance.upsertSearchHistory(SearchHistoryEntityData(keyword: keywordController.text));
+      DBService.instance.upsertSearchHistory(SearchHistoryEntityData(keyword: _keyword));
 
       data.clear();
       _index = 0;
@@ -78,68 +88,46 @@ class SearchController extends GetxController {
     if (loadMore) isLoadingMore.value = true;
     _index += 1;
 
+    final generation = _generation;
     try {
-      Resource result;
-      if (searchMode.value == 0) {
-        result = await ApiService.instance.searchNovelByTitle(title: keywordController.text, index: _index);
+      final result =
+          await (_mode == 0
+                  ? ApiService.instance.searchNovelByTitle(title: _keyword, index: _index)
+                  : ApiService.instance.searchNovelByAuthor(author: _keyword, index: _index))
+              .timeout(const Duration(seconds: 32), onTimeout: () => Error('search_loading_too_long_tip'.tr));
+      if (generation != _generation || isClosed) return IndicatorResult.none;
+      if (result is Error) throw FormatException(result.error.toString());
+      final html = result.data as String;
+      final books = Parser.parseSearchResults(html);
+      if (!loadMore) {
+        _maxNum = Parser.getMaxNum(html);
+        if (_maxNum < 1) _maxNum = 1;
+      }
+      if (books.isEmpty) {
+        _maxNum = _index;
+        if (!loadMore) pageState.value = PageState.empty;
+        return IndicatorResult.noMore;
+      }
+      data.addAll(books);
+      if (!loadMore) pageState.value = PageState.success;
+      return hasMore ? IndicatorResult.success : IndicatorResult.noMore;
+    } catch (error) {
+      if (generation != _generation || isClosed) return IndicatorResult.none;
+      _index--;
+      final message = switch (error) {
+        TimeoutException() => 'search_loading_too_long_tip'.tr,
+        FormatException() => error.message,
+        _ => error.toString(),
+      };
+      if (!loadMore) {
+        errorMsg = message;
+        pageState.value = PageState.error;
       } else {
-        result = await ApiService.instance.searchNovelByAuthor(author: keywordController.text, index: _index);
+        showErrorDialog(message, [TextButton(onPressed: Get.back, child: Text("confirm".tr))]);
       }
-
-      switch (result) {
-        case Success():
-          {
-            final html = result.data;
-            if (Parser.isError(html)) {
-              if (!loadMore) {
-                pageState.value = PageState.inFiveSecond;
-              } else {
-                Get.dialog(
-                  AlertDialog(
-                    title: Text("warning".tr),
-                    content: Text("search_too_quickly_tip".tr),
-                    actions: [TextButton(onPressed: Get.back, child: Text("confirm".tr))],
-                  ),
-                );
-              }
-              if (_index > 0) _index -= 1;
-              return IndicatorResult.fail;
-            }
-
-            final onlyOne = Parser.isSearchResultOnlyOne(html);
-
-            if (!loadMore) {
-              _maxNum = (onlyOne != null) ? 1 : Parser.getMaxNum(html);
-              if (_maxNum <= 0) _maxNum = 1;
-            }
-
-            final parsedHtml = (onlyOne != null) ? <NovelCover>[onlyOne] : Parser.parseToList(html);
-
-            if (parsedHtml.isEmpty) {
-              if (!loadMore) pageState.value = PageState.empty;
-              return IndicatorResult.noMore;
-            }
-
-            data.addAll(parsedHtml);
-            if (!loadMore) pageState.value = PageState.success;
-            return (onlyOne != null) ? IndicatorResult.noMore : IndicatorResult.success;
-          }
-        case Error():
-          {
-            if (!loadMore) {
-              errorMsg = result.error;
-              pageState.value = PageState.error;
-            } else {
-              showErrorDialog(result.error.toString(), [TextButton(onPressed: Get.back, child: Text("confirm".tr))]);
-            }
-            if (_index > 0) {
-              _index -= 1;
-            }
-            return IndicatorResult.fail;
-          }
-      }
+      return IndicatorResult.fail;
     } finally {
-      if (loadMore) isLoadingMore.value = false;
+      if (loadMore && generation == _generation) isLoadingMore.value = false;
     }
   }
 }
