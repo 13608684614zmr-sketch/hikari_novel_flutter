@@ -40,11 +40,20 @@ abstract class BaseListPageController<T> extends GetxController {
     switch (result) {
       case Success():
         {
-          if (!loadMore) _maxNum = Parser.getMaxNum(result.data);
-          data.addAll(getParser(result.data));
+          try {
+            if (!loadMore) _maxNum = Parser.getMaxNum(result.data);
+            data.addAll(getParser(result.data));
 
-          pageState.value = PageState.success;
-          return IndicatorResult.success;
+            pageState.value = PageState.success;
+            return IndicatorResult.success;
+          } catch (e) {
+            if (!loadMore) {
+              errorMsg = e.toString();
+              pageState.value = PageState.error;
+            }
+            if (_index > 0) _index -= 1;
+            return IndicatorResult.fail;
+          }
         }
       case Error():
         {

@@ -24,13 +24,15 @@ class NovelCoverCard extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: 9 / 13.5,
-              child: CachedNetworkImage(
-                imageUrl: novelCover.imageUrl!,
-                httpHeaders: kUserAgent,
-                fit: BoxFit.cover,
-                progressIndicatorBuilder: (context, url, downloadProgress) => Center(child: CircularProgressIndicator(value: downloadProgress.progress)),
-                errorWidget: (context, url, error) => Column(children: [Icon(Icons.error_outline), Text(error.toString())]),
-              ),
+              child: (novelCover.imageUrl == null || novelCover.imageUrl!.trim().isEmpty)
+                  ? const Center(child: Icon(Icons.book_outlined))
+                  : CachedNetworkImage(
+                      imageUrl: novelCover.imageUrl!,
+                      httpHeaders: kUserAgent,
+                      fit: BoxFit.cover,
+                      progressIndicatorBuilder: (context, url, downloadProgress) => Center(child: CircularProgressIndicator(value: downloadProgress.progress)),
+                      errorWidget: (context, url, error) => Column(children: [Icon(Icons.error_outline), Text(error.toString())]),
+                    ),
             ),
             Positioned.fill(
               child: Container(

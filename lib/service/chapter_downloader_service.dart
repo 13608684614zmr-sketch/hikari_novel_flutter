@@ -80,11 +80,15 @@ class ChapterDownloaderService extends GetxService {
       }
       final savePath = "${cacheDir.path}/${aid}_$cid.txt";
 
+      final node = ApiService.instance.wenku8Node;
+      final bool isWenku8Cc = node == Wenku8Node.wwwWenku8Cc;
       final charset = switch (ApiService.instance.charsetType) {
         CharsetType.gbk => "gbk",
         CharsetType.big5Hkscs => "big5",
       };
-      final url = "${ApiService.instance.wenku8Node.node}/modules/article/reader.php?aid=$aid&cid=$cid&charset=$charset";
+      final url = isWenku8Cc
+          ? "${node.node}/modules/article/reader.php?aid=$aid&cid=$cid"
+          : "${node.node}/modules/article/reader.php?aid=$aid&cid=$cid&charset=$charset";
 
       Log.d("$url ${ApiService.instance.charsetType.name}");
 
@@ -105,18 +109,19 @@ class ChapterDownloaderService extends GetxService {
         throw DioException(requestOptions: response.requestOptions, type: DioExceptionType.cancel, message: '任务 $taskId 下载过程中被取消');
       }
 
-      // 解码
-      String content;
-      switch (ApiService.instance.charsetType) {
-        case CharsetType.gbk:
-          {
-            content = GbkCodec().decode(response.data as Uint8List);
-          }
-        case CharsetType.big5Hkscs:
-          {
-            content = Big5Codec().decode(response.data as Uint8List);
-          }
+      final statusCode = response.statusCode ?? 0;
+      if (statusCode >= 400) {
+        throw Exception('HTTP $statusCode (${response.realUri})');
       }
+
+      // 解码
+      final raw = response.data as Uint8List;
+      final String content = isWenku8Cc
+          ? const GbkDecoder(allowInvalid: true).convert(raw)
+          : switch (ApiService.instance.charsetType) {
+              CharsetType.gbk => const GbkDecoder(allowInvalid: true).convert(raw),
+              CharsetType.big5Hkscs => const Big5Decoder(allowInvalid: true).convert(raw),
+            };
 
       // 写入文件（覆盖原有文件）
       final file = File(savePath);

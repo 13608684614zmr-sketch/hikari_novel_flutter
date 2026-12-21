@@ -47,14 +47,18 @@ class BookshelfController extends GetxController with GetTickerProviderStateMixi
     switch (result) {
       case Success():
         {
-          final bookshelf = Parser.getBookshelf(result.data, index);
-          if (bookshelf.list.isNotEmpty) {
-            final insertData = bookshelf.list.map((e) {
-              return BookshelfEntityData(aid: e.aid, bid: e.bid, url: e.url, title: e.title, img: e.img, classId: bookshelf.classId.toString());
-            });
-            await DBService.instance.insertAllBookshelf(insertData);
+          try {
+            final bookshelf = Parser.getBookshelf(result.data, index);
+            if (bookshelf.list.isNotEmpty) {
+              final insertData = bookshelf.list.map((e) {
+                return BookshelfEntityData(aid: e.aid, bid: e.bid, url: e.url, title: e.title, img: e.img, classId: bookshelf.classId.toString());
+              });
+              await DBService.instance.insertAllBookshelf(insertData);
+            }
+            return true;
+          } catch (_) {
+            return false;
           }
-          return true;
         }
       case Error():
         {

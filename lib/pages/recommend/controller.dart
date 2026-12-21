@@ -25,10 +25,17 @@ class RecommendController extends GetxController {
     final result = await ApiService.instance.getRecommend();
     switch (result) {
       case Success():
-        data.clear();
-        data.addAll(Parser.getRecommend(result.data));
-        pageState.value = PageState.success;
-        return IndicatorResult.success;
+        try {
+          final parsed = Parser.getRecommend(result.data);
+          data.clear();
+          data.addAll(parsed);
+          pageState.value = PageState.success;
+          return IndicatorResult.success;
+        } catch (e) {
+          errorMsg = e.toString();
+          pageState.value = PageState.error;
+          return IndicatorResult.fail;
+        }
       case Error():
         errorMsg = result.error;
         pageState.value = PageState.error;

@@ -70,7 +70,7 @@ class CategoryView extends StatelessWidget {
                 Obx(
                   () => Offstage(
                     offstage: controller.pageState.value != PageState.error,
-                    child: ErrorMessage(msg: controller.errorMsg, action: () => controller.getPage(false)),
+                    child: ErrorMessage(msg: controller.errorMsg.value, action: () => controller.getPage(false)),
                   ),
                 ),
               ],
@@ -82,334 +82,85 @@ class CategoryView extends StatelessWidget {
   }
 
   List<PopupMenuItem> _getTagList() {
+    final tagLabels = <String>[
+      "school".tr,
+      "youth".tr,
+      "love".tr,
+      "healing".tr,
+      "group_portrait".tr,
+      "sports".tr,
+      "music".tr,
+      "food".tr,
+      "travel".tr,
+      "joy".tr,
+      "manage".tr,
+      "workplace".tr,
+      "battle_of_wits".tr,
+      "brain_cavity".tr,
+      "otaku_culture".tr,
+      "pass_through".tr,
+      "fantasy".tr,
+      "magic".tr,
+      "supernatural_ability".tr,
+      "fighting".tr,
+      "science_fiction".tr,
+      "machine_warfare".tr,
+      "warfare".tr,
+      "adventure".tr,
+      "dragon_proud_sky".tr,
+      "suspense".tr,
+      "crime".tr,
+      "revenge".tr,
+      "darkness".tr,
+      "hunting_for_novelty".tr,
+      "thrilling".tr,
+      "spy".tr,
+      "apocalypse".tr,
+      "game".tr,
+      "battle_royale_game".tr,
+      "childhood_sweetheart".tr,
+      "younger_sisiter".tr,
+      "daughter".tr,
+      "JK",
+      "JC",
+      "princess".tr,
+      "sexual_conversion".tr,
+      "cross_dressing".tr,
+      "extra_human".tr,
+      "harem".tr,
+      "lily".tr,
+      "danmei".tr,
+      "ntr".tr,
+      "female_perspective".tr,
+    ];
     return [
       PopupMenuItem(
-        child: Text("school".tr),
-        onTap: () {
-          controller.category.value = "school".tr;
-        },
+        onTap: controller.selectAllCategory,
+        child: Text("all_category".tr),
       ),
-      PopupMenuItem(
-        child: Text("youth".tr),
-        onTap: () {
-          controller.category.value = "youth".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("love".tr),
-        onTap: () {
-          controller.category.value = "love".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("healing".tr),
-        onTap: () {
-          controller.category.value = "healing".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("group_portrait".tr),
-        onTap: () {
-          controller.category.value = "group_portrait".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("sports".tr),
-        onTap: () {
-          controller.category.value = "sports".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("music".tr),
-        onTap: () {
-          controller.category.value = "music".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("food".tr),
-        onTap: () {
-          controller.category.value = "food".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("travel".tr),
-        onTap: () {
-          controller.category.value = "travel".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("joy".tr),
-        onTap: () {
-          controller.category.value = "joy".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("manage".tr),
-        onTap: () {
-          controller.category.value = "manage".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("workplace".tr),
-        onTap: () {
-          controller.category.value = "workplace".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("battle_of_wits".tr),
-        onTap: () {
-          controller.category.value = "battle_of_wits".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("brain_cavity".tr),
-        onTap: () {
-          controller.category.value = "brain_cavity".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("otaku_culture".tr),
-        onTap: () {
-          controller.category.value = "otaku_culture".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("pass_through".tr),
-        onTap: () {
-          controller.category.value = "pass_through".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("fantasy".tr),
-        onTap: () {
-          controller.category.value = "fantasy".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("magic".tr),
-        onTap: () {
-          controller.category.value = "magic".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("supernatural_ability".tr),
-        onTap: () {
-          controller.category.value = "supernatural_ability".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("fighting".tr),
-        onTap: () {
-          controller.category.value = "fighting".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("science_fiction".tr),
-        onTap: () {
-          controller.category.value = "science_fiction".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("machine_warfare".tr),
-        onTap: () {
-          controller.category.value = "machine_warfare".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("warfare".tr),
-        onTap: () {
-          controller.category.value = "warfare".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("adventure".tr),
-        onTap: () {
-          controller.category.value = "adventure".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("dragon_proud_sky".tr),
-        onTap: () {
-          controller.category.value = "dragon_proud_sky".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("suspense".tr),
-        onTap: () {
-          controller.category.value = "suspense".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("crime".tr),
-        onTap: () {
-          controller.category.value = "crime".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("revenge".tr),
-        onTap: () {
-          controller.category.value = "revenge".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("darkness".tr),
-        onTap: () {
-          controller.category.value = "darkness".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("hunting_for_novelty".tr),
-        onTap: () {
-          controller.category.value = "hunting_for_novelty".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("thrilling".tr),
-        onTap: () {
-          controller.category.value = "thrilling".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("spy".tr),
-        onTap: () {
-          controller.category.value = "spy".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("apocalypse".tr),
-        onTap: () {
-          controller.category.value = "apocalypse".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("game".tr),
-        onTap: () {
-          controller.category.value = "game".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("battle_royale_game".tr),
-        onTap: () {
-          controller.category.value = "battle_royale_game".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("childhood_sweetheart".tr),
-        onTap: () {
-          controller.category.value = "childhood_sweetheart".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("younger_sisiter".tr),
-        onTap: () {
-          controller.category.value = "younger_sisiter".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("daughter".tr),
-        onTap: () {
-          controller.category.value = "daughter".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: const Text("JK"),
-        onTap: () {
-          controller.category.value = "JK".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: const Text("JC"),
-        onTap: () {
-          controller.category.value = "JC";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("princess".tr),
-        onTap: () {
-          controller.category.value = "princess".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("sexual_conversion".tr),
-        onTap: () {
-          controller.category.value = "sexual_conversion".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("cross_dressing".tr),
-        onTap: () {
-          controller.category.value = "cross_dressing".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("extra_human".tr),
-        onTap: () {
-          controller.category.value = "extra_human".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("harem".tr),
-        onTap: () {
-          controller.category.value = "harem".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("lily".tr),
-        onTap: () {
-          controller.category.value = "lily".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("danmei".tr),
-        onTap: () {
-          controller.category.value = "danmei".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("ntr".tr),
-        onTap: () {
-          controller.category.value = "ntr".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("female_perspective".tr),
-        onTap: () {
-          controller.category.value = "female_perspective".tr;
-        },
+      ...tagLabels.map(
+        (label) => PopupMenuItem(
+          onTap: () => controller.selectCategory(label),
+          child: Text(label),
+        ),
       ),
     ];
   }
 
   List<PopupMenuItem> _getSortList() {
-    return [
-      PopupMenuItem(
-        child: Text("sort_by_update".tr),
-        onTap: () {
-          controller.sortValue = "0";
-          controller.sortText.value = "sort_by_update".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("sort_by_heat".tr),
-        onTap: () {
-          controller.sortValue = "1";
-          controller.sortText.value = "sort_by_heat".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("sort_by_completion".tr),
-        onTap: () {
-          controller.sortValue = "2";
-          controller.sortText.value = "sort_by_completion".tr;
-        },
-      ),
-      PopupMenuItem(
-        child: Text("sort_by_animated".tr),
-        onTap: () {
-          controller.sortValue = "3";
-          controller.sortText.value = "sort_by_animated".tr;
-        },
-      ),
+    final sorts = <(String, String)>[
+      ("0", "sort_by_update".tr),
+      ("1", "sort_by_heat".tr),
+      ("2", "sort_by_completion".tr),
+      ("3", "sort_by_animated".tr),
     ];
+    return sorts
+        .map(
+          (item) => PopupMenuItem(
+            onTap: () => controller.selectSort(item.$1, item.$2),
+            child: Text(item.$2),
+          ),
+        )
+        .toList();
   }
 }

@@ -43,17 +43,26 @@ class MyPage extends StatelessWidget {
               height: 80,
               child: Padding(
                 padding: const EdgeInsets.all(10),
-                child: controller.userInfo.value == null
-                    ? const CircleAvatar()
-                    : CircleAvatar(backgroundImage: CachedNetworkImageProvider(controller.userInfo.value!.avatar, headers: kUserAgent)),
+                child: Obx(() {
+                  final avatar = controller.userInfo.value?.avatar.trim() ?? "";
+                  if (avatar.isEmpty) {
+                    return const CircleAvatar(child: Icon(Icons.person));
+                  }
+                  return CircleAvatar(
+                    backgroundImage: CachedNetworkImageProvider(avatar, headers: kUserAgent),
+                    onBackgroundImageError: (_, _) {},
+                  );
+                }),
               ),
             ),
             const SizedBox(width: 2),
             Expanded(
-              child: Text(
-                controller.userInfo.value?.username ?? "",
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                overflow: TextOverflow.ellipsis,
+              child: Obx(
+                () => Text(
+                  controller.userInfo.value?.username ?? "",
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ],

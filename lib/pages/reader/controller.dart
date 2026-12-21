@@ -52,6 +52,13 @@ class ReaderController extends GetxController {
   Timer? _clockTimer;
   RxInt batteryLevel = 0.obs;
   Rx<DateTime> currentTime = DateTime.now().obs;
+  RxString currentTimeText = _formatClock(DateTime.now()).obs;
+
+  static String _formatClock(DateTime time) {
+    final h = time.hour.toString().padLeft(2, '0');
+    final m = time.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
 
   Rx<PageState> pageState = Rx(PageState.loading);
 
@@ -77,8 +84,9 @@ class ReaderController extends GetxController {
   ///最大页面
   RxInt maxPage = 0.obs;
 
-  ///阅读位置，竖向用
-  RxInt currentLocation = 0.obs;
+  ///阅读位置，竖向用（普通 int，避免每帧触发响应式更新和定时器重建）
+  int currentLocationValue = 0;
+  int _lastSavedLocation = -1;
   int initialVerticalOffset = 0;
 
   ///竖向模式下，显示当前阅读进度的百分比
@@ -112,8 +120,13 @@ class ReaderController extends GetxController {
     _batterySubscription = _battery.onBatteryStateChanged.listen((_) async {
       batteryLevel.value = await _battery.batteryLevel;
     });
-    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      currentTime.value = DateTime.now();
+    _clockTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      final now = DateTime.now();
+      final formatted = _formatClock(now);
+      if (formatted != currentTimeText.value) {
+        currentTime.value = now;
+        currentTimeText.value = formatted;
+      }
     });
 
     getTextColor();
@@ -124,10 +137,7 @@ class ReaderController extends GetxController {
 
     getInitLocation(); //事先赋值一下对应的变量，防止在build过程中修改obx变量
 
-    //延迟更新阅读记录
-    //debounce / ever / interval 只能在 Controller 生命周期里创建一次
-    //TODO 还需要优化
-    debounce(currentLocation, (_) => setReadHistory(), time: const Duration(milliseconds: 150));
+    //横向翻页模式延迟更新阅读记录；竖向滚动模式改为停滚与退出时保存，避免滚动中频繁触发定时器与写库
     debounce(currentIndex, (_) => setReadHistory(), time: const Duration(milliseconds: 150));
   }
 
@@ -156,6 +166,11 @@ class ReaderController extends GetxController {
 
   @override
   void onClose() {
+    if (pageState.value == PageState.success &&
+        readerSettingsState.value.direction == ReaderDirection.upToDown &&
+        currentLocationValue != _lastSavedLocation) {
+      setReadHistory();
+    }
     _batterySubscription?.cancel();
     _clockTimer?.cancel();
     TtsService.instance.stop();
@@ -170,10 +185,13 @@ class ReaderController extends GetxController {
     if (readerSettingsState.value.direction == ReaderDirection.upToDown) {
       try {
         int value = int.parse(Get.parameters["location"]!);
-        currentLocation.value = value;
+        currentLocationValue = value;
+        _lastSavedLocation = value;
         initialVerticalOffset = value;
         return value;
       } catch (_) {
+        currentLocationValue = 0;
+        _lastSavedLocation = -1;
         initialVerticalOffset = 0;
         return 0;
       }
@@ -193,6 +211,8 @@ class ReaderController extends GetxController {
   void clearInitLocation() {
     initialHorizontalIndex = 0;
     initialVerticalOffset = 0;
+    currentLocationValue = 0;
+    _lastSavedLocation = -1;
   }
 
   Future<void> getContent() async {
@@ -316,6 +336,35 @@ class ReaderController extends GetxController {
     }
   }
 
+  void updateVerticalScrollProgress(double position, double max) {
+    if (max == 0 && position == 0) {
+      currentLocationValue = 0;
+      verticalProgress.value = 100;
+      saveVerticalReadHistoryIfNeeded(force: true);
+    } else if (max > 0) {
+      currentLocationValue = position.toInt();
+      final nextProgress = ((position / max) * 100.0).clamp(0.0, 100.0).toInt();
+      if (verticalProgress.value != nextProgress) {
+        verticalProgress.value = nextProgress;
+      }
+    }
+  }
+
+  void saveVerticalReadHistoryIfNeeded({double? position, double? max, bool force = false}) {
+    if (position != null) {
+      currentLocationValue = position.toInt();
+    }
+    if (max != null && max > 0 && position != null) {
+      final nextProgress = ((position / max) * 100.0).clamp(0.0, 100.0).toInt();
+      if (verticalProgress.value != nextProgress) {
+        verticalProgress.value = nextProgress;
+      }
+    }
+    if (!force && currentLocationValue == _lastSavedLocation) return;
+    _lastSavedLocation = currentLocationValue;
+    setReadHistory();
+  }
+
   void setReadHistory() async {
     Log.d("setReadHistory");
     await DBService.instance.upsertReadHistory(
@@ -325,7 +374,7 @@ class ReaderController extends GetxController {
         readerMode: readerSettingsState.value.direction == ReaderDirection.upToDown ? kScrollReadMode : kPageReadMode,
         // 1为滚动模式，2为翻页模式，翻页模式的左右方向不影响阅读记录的使用
         isDualPage: isDualPage,
-        location: readerSettingsState.value.direction == ReaderDirection.upToDown ? currentLocation.value : currentIndex.value,
+        location: readerSettingsState.value.direction == ReaderDirection.upToDown ? currentLocationValue : currentIndex.value,
         progress: readerSettingsState.value.direction == ReaderDirection.upToDown ? verticalProgress.value : horizontalProgress.value,
         isLatest: true,
       ),

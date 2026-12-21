@@ -17,6 +17,7 @@ import 'package:hikari_novel_flutter/service/db_service.dart';
 import 'package:hikari_novel_flutter/service/local_storage_service.dart';
 import 'package:hikari_novel_flutter/service/tts_service.dart';
 import 'package:jiffy/jiffy.dart';
+import 'package:path_provider/path_provider.dart';
 
 final localhostServer = InAppLocalhostServer(documentRoot: 'assets');
 WebViewEnvironment? webViewEnvironment;
@@ -30,22 +31,30 @@ void main() async {
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
   await Get.put(LocalStorageService()).init();
+
+  if (_isWindows) {
+    try {
+      final availableVersion = await WebViewEnvironment.getAvailableVersion();
+      if (availableVersion != null) {
+        final supportDir = await getApplicationSupportDirectory();
+        webViewEnvironment = await WebViewEnvironment.create(
+          settings: WebViewEnvironmentSettings(userDataFolder: "${supportDir.path}\\webview2"),
+        );
+      }
+    } catch (_) {}
+  } else if (_isAndroid) {
+    await InAppWebViewController.setWebContentsDebuggingEnabled(kDebugMode);
+  }
+
+  await _initUserAgent();
   Get.put(ApiService());
   Get.put(ChapterDownloaderService());
   Get.put(DBService()).init();
   await Get.put(TtsService()).init();
 
-  if (_isWindows) {
-    final availableVersion = await WebViewEnvironment.getAvailableVersion();
-    assert(availableVersion != null, 'Failed to find an installed WebView2 runtime or non-stable Microsoft Edge installation.');
-    webViewEnvironment = await WebViewEnvironment.create(settings: WebViewEnvironmentSettings(userDataFolder: 'custom_path'));
-  } else if (_isAndroid) {
-    await InAppWebViewController.setWebContentsDebuggingEnabled(kDebugMode);
-  }
-
   _init();
   await Jiffy.setLocale(Util.getCurrentLocale().toString());
-  ApiService.instance.initCookie(); //初始化cookie
+  await ApiService.instance.initCookie(); //初始化cookie
 
   FlutterNativeSplash.remove();
 
@@ -156,6 +165,15 @@ class BuildMainApp extends StatelessWidget {
       initialRoute: LocalStorageService.instance.getCookie() != null ? RoutePath.main : RoutePath.welcome, //初始页面
     );
   }
+}
+
+Future<void> _initUserAgent() async {
+  try {
+    if (InAppWebViewController.isMethodSupported(PlatformInAppWebViewControllerMethod.getDefaultUserAgent)) {
+      final ua = await InAppWebViewController.getDefaultUserAgent();
+      setRuntimeUserAgent(ua);
+    }
+  } catch (_) {}
 }
 
 void _init() {

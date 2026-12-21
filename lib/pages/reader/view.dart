@@ -11,7 +11,6 @@ import 'package:hikari_novel_flutter/pages/reader/widgets/reader_background.dart
 import 'package:hikari_novel_flutter/pages/reader/widgets/reader_setting.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/vertical_read_page.dart';
 import 'package:hikari_novel_flutter/widgets/state_page.dart';
-import 'package:intl/intl.dart';
 import 'package:hikari_novel_flutter/service/tts_service.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/tts_floating_controller.dart';
 
@@ -66,11 +65,11 @@ class _ReaderPageState extends State<ReaderPage> {
         : controller.readerSettingsState.value.bottomMargin,
   );
 
-  TextStyle get textStyle => TextStyle(
+  TextStyle _textStyle(BuildContext context) => TextStyle(
     fontFamily: controller.readerSettingsState.value.textFamily,
     height: controller.readerSettingsState.value.lineSpacing,
     fontSize: controller.readerSettingsState.value.fontSize,
-    color: controller.currentTextColor.value ?? Theme.of(Get.context!).colorScheme.onSurface,
+    color: controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface,
   );
 
   bool _useOverlayBottomStatusBar() {
@@ -246,46 +245,19 @@ class _ReaderPageState extends State<ReaderPage> {
       onTap: () => controller.showBar.value = !controller.showBar.value,
       child: SizedBox(
         height: double.infinity,
-        child: EasyRefresh(
-          header: MaterialHeader2(
-            triggerOffset: 80,
-            child: Container(
-              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(24)),
-              padding: const EdgeInsets.all(12),
-              child: Icon(Icons.arrow_circle_up, color: Theme.of(context).colorScheme.primary),
-            ),
-          ),
-          footer: MaterialFooter2(
-            triggerOffset: 80,
-            child: Container(
-              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(24)),
-              padding: const EdgeInsets.all(12),
-              child: Icon(Icons.arrow_circle_down, color: Theme.of(context).colorScheme.primary),
-            ),
-          ),
-          refreshOnStart: false,
-          onRefresh: controller.prevChapter,
-          onLoad: controller.nextChapter,
-          child: VerticalReadPage(
-            key: _verticalReadPageKey,
-            controller.text.value,
-            controller.images,
-            initialOffset: controller.initialVerticalOffset,
-            padding: _contentPadding(context, inPageStatusBar: false),
-            style: textStyle,
-            paraSpacing: controller.readerSettingsState.value.readerParaSpacing,
-            paraIndent: controller.readerSettingsState.value.readerParaIndent,
-            onScroll: (position, max) {
-              if (max == 0 && position == 0) {
-                controller.currentLocation.value = 0;
-                controller.verticalProgress.value = 100;
-                controller.setReadHistory();
-              } else if (max > 0) {
-                controller.currentLocation.value = position.toInt();
-                controller.verticalProgress.value = ((position.toInt() / max.toInt()) * 100).clamp(0, 100).toInt();
-              }
-            },
-          ),
+        child: VerticalReadPage(
+          key: _verticalReadPageKey,
+          controller.text.value,
+          List<String>.of(controller.images),
+          initialOffset: controller.initialVerticalOffset,
+          padding: _contentPadding(context, inPageStatusBar: false),
+          style: _textStyle(context),
+          paraSpacing: controller.readerSettingsState.value.readerParaSpacing,
+          paraIndent: controller.readerSettingsState.value.readerParaIndent,
+          onPrevChapter: controller.prevChapter,
+          onNextChapter: controller.nextChapter,
+          onScroll: controller.updateVerticalScrollProgress,
+          onScrollEnd: (position, max) => controller.saveVerticalReadHistoryIfNeeded(position: position, max: max),
         ),
       ),
     );
@@ -298,7 +270,7 @@ class _ReaderPageState extends State<ReaderPage> {
       controller.images,
       initIndex: controller.initialHorizontalIndex,
       padding: _contentPadding(context, inPageStatusBar: _useInPageBottomStatusBar()),
-      style: textStyle,
+      style: _textStyle(context),
       reverse: controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft,
       isDualPage: controller.isDualPage,
       dualPageSpacing: controller.readerSettingsState.value.dualPageSpacing,
@@ -364,8 +336,9 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Widget _buildProgressBar(BuildContext context) {
     return Obx(() {
-      if (controller.pageState.value != PageState.success) {
-        return SizedBox(height: 48, child: Container());
+      // 菜单隐藏时不订阅进度变化，避免滚动过程中重建屏幕外的 Slider
+      if (!controller.showBar.value || controller.pageState.value != PageState.success) {
+        return const SizedBox(height: 48);
       }
       if (controller.readerSettingsState.value.direction == ReaderDirection.upToDown) {
         int value = controller.verticalProgress.value;
@@ -382,12 +355,15 @@ class _ReaderPageState extends State<ReaderPage> {
                   value: value.toDouble(),
                   max: 100.0,
                   onChanged: (e) {
-                    _verticalReadPageKey.currentState!.jumpToProgress(e);
+                    _verticalReadPageKey.currentState?.jumpToProgress(e);
+                  },
+                  onChangeEnd: (_) {
+                    _verticalReadPageKey.currentState?.notifyScrollEndNow();
                   },
                   divisions: 99,
                 ),
               ),
-              SizedBox(width: 60, child: Center(child: Text("100%"))),
+              const SizedBox(width: 60, child: Center(child: Text("100%"))),
             ],
           ),
         );
@@ -503,16 +479,19 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _buildBottomStatusBar(BuildContext context) {
-    final spacing = controller.readerSettingsState.value.readerBottomStatusBarHorizontalSpacing.toDouble();
     return Positioned(
       right: 8,
       left: 8,
       bottom: 4,
-      child: Obx(
-        () => Offstage(
-          offstage: !(_useOverlayBottomStatusBar() && controller.pageState.value == PageState.success),
-          child: Padding(padding: EdgeInsets.fromLTRB(spacing, 0, spacing, MediaQuery.of(context).padding.bottom), child: _buildStatusBarContent(context)),
-        ),
+      child: RepaintBoundary(
+        child: Obx(() {
+          final visible = _useOverlayBottomStatusBar() && controller.pageState.value == PageState.success;
+          final spacing = controller.readerSettingsState.value.readerBottomStatusBarHorizontalSpacing.toDouble();
+          return Offstage(
+            offstage: !visible,
+            child: Padding(padding: EdgeInsets.fromLTRB(spacing, 0, spacing, MediaQuery.of(context).padding.bottom), child: _buildStatusBarContent(context)),
+          );
+        }),
       ),
     );
   }
@@ -528,26 +507,36 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _buildStatusBarContent(BuildContext context) {
-    return Obx(() {
-      final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Text(DateFormat('HH:mm').format(controller.currentTime.value), style: TextStyle(fontSize: 13, color: textColor)),
-          const SizedBox(width: 8),
-          IconTheme(
-            data: IconThemeData(color: textColor),
-            child: _buildBattery(context, controller.batteryLevel.value),
-          ),
-          Text("${controller.batteryLevel.value}%", style: TextStyle(fontSize: 13, color: textColor)),
-          const Spacer(),
-          controller.readerSettingsState.value.direction == ReaderDirection.upToDown
-              ? Text("${controller.verticalProgress.value} %", style: TextStyle(fontSize: 13, color: textColor))
-              : Text("${controller.currentIndex.value + 1} / ${controller.maxPage.value}", style: TextStyle(fontSize: 13, color: textColor)),
-        ],
-      );
-    });
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Obx(() {
+          final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
+          return Text(controller.currentTimeText.value, style: TextStyle(fontSize: 13, color: textColor));
+        }),
+        const SizedBox(width: 8),
+        Obx(() {
+          final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
+          final level = controller.batteryLevel.value;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconTheme(data: IconThemeData(color: textColor), child: _buildBattery(context, level)),
+              Text("$level%", style: TextStyle(fontSize: 13, color: textColor)),
+            ],
+          );
+        }),
+        const Spacer(),
+        Obx(() {
+          final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
+          final style = TextStyle(fontSize: 13, color: textColor);
+          return controller.readerSettingsState.value.direction == ReaderDirection.upToDown
+              ? Text("${controller.verticalProgress.value} %", style: style)
+              : Text("${controller.currentIndex.value + 1} / ${controller.maxPage.value}", style: style);
+        }),
+      ],
+    );
   }
 
   Widget _buildBattery(BuildContext context, int value) {

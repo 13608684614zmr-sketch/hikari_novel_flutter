@@ -1,10 +1,15 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:get/get.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:math' as math;
 
-import '../../../router/route_path.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:get/get.dart';
+
 import '../../../common/constants.dart';
+import '../../../router/route_path.dart';
 
 class VerticalReadPage extends StatefulWidget {
   final String text;
@@ -14,7 +19,10 @@ class VerticalReadPage extends StatefulWidget {
   final TextStyle style;
   final int paraSpacing;
   final int paraIndent;
-  final Function(double position, double max) onScroll;
+  final void Function(double position, double max) onScroll;
+  final void Function(double position, double max)? onScrollEnd;
+  final VoidCallback? onPrevChapter;
+  final VoidCallback? onNextChapter;
 
   const VerticalReadPage(
     this.text,
@@ -25,6 +33,9 @@ class VerticalReadPage extends StatefulWidget {
     required this.paraSpacing,
     required this.paraIndent,
     required this.onScroll,
+    this.onScrollEnd,
+    this.onPrevChapter,
+    this.onNextChapter,
     super.key,
   });
 
@@ -32,66 +43,104 @@ class VerticalReadPage extends StatefulWidget {
   State<StatefulWidget> createState() => VerticalReadPageState();
 }
 
-class VerticalReadPageState extends State<VerticalReadPage> {
-  late ScrollController controller;
-  List<ReaderItem> _items = [];
+class _VerticalReaderScrollBehavior extends ScrollBehavior {
+  const _VerticalReaderScrollBehavior();
 
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) {
+    return child;
+  }
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+  }
+}
+
+class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerProviderStateMixin {
+  static const double _triggerOffset = 80.0;
+  static const double _maxVisualOffset = 112.0;
+
+  late final ScrollController controller;
+  late final AnimationController _reboundController;
+  final ValueNotifier<double> _edgePullOffset = ValueNotifier<double>(0.0);
+
+  List<ReaderItem> _items = [];
   bool _restored = false;
 
   String text = "";
   List<String> images = [];
-  TextStyle textStyle = TextStyle();
+  TextStyle textStyle = const TextStyle();
   EdgeInsets padding = EdgeInsets.zero;
+  EdgeInsets _paraBottomPadding = EdgeInsets.zero;
   late int paraIndent;
   late int paraSpacing;
 
   late String _lastLayoutSig;
 
+  int _lastReportedProgress = -1;
+  double _rawPullDistance = 0.0;
+  double _reboundStartOffset = 0.0;
+  bool _hapticTriggered = false;
+  bool _chapterActionPending = false;
+
   @override
   void initState() {
     super.initState();
     _lastLayoutSig = _layoutSignature();
-    _initController();
+    controller = ScrollController();
+    controller.addListener(_onScroll);
+    _reboundController = AnimationController(vsync: this, duration: const Duration(milliseconds: 180))
+      ..addListener(() {
+        final t = Curves.easeOutCubic.transform(_reboundController.value);
+        _edgePullOffset.value = _reboundStartOffset * (1.0 - t);
+      });
     resetPage();
   }
 
   @override
   void dispose() {
+    controller.removeListener(_onScroll);
     controller.dispose();
+    _reboundController.dispose();
+    _edgePullOffset.dispose();
     super.dispose();
   }
 
-  double get currentPositionPixels => controller.position.pixels;
+  double get currentPositionPixels => controller.hasClients ? controller.position.pixels : 0.0;
 
-  double get maxPositionPixels => controller.position.maxScrollExtent;
+  double get maxPositionPixels => controller.hasClients ? controller.position.maxScrollExtent : 0.0;
 
-  void _initController() {
-    controller = ScrollController();
-    controller.addListener(_onScroll);
-  }
-
-  //滚动监听
   void _onScroll() {
     if (!controller.hasClients) return;
-    if (maxPositionPixels <= 0) return;
+    final position = controller.position;
+    if (!position.hasContentDimensions) return;
 
-    widget.onScroll(currentPositionPixels, maxPositionPixels);
+    final max = position.maxScrollExtent;
+    if (max <= 0) return;
+
+    final pixels = position.pixels;
+    final progress = ((pixels / max) * 100.0).clamp(0.0, 100.0).toInt();
+    if (progress != _lastReportedProgress) {
+      _lastReportedProgress = progress;
+      widget.onScroll(pixels, max);
+    }
   }
 
-  //初始位置恢复
   bool _restoreInitialPosition() {
     if (!controller.hasClients) return false;
 
     final position = controller.position;
-
     if (!position.hasContentDimensions) return false;
 
-    double targetOffset = widget.initialOffset.toDouble();
-    targetOffset = targetOffset.clamp(0, position.maxScrollExtent);
+    final max = position.maxScrollExtent;
+    final targetOffset = widget.initialOffset.toDouble().clamp(0.0, max);
 
     controller.jumpTo(targetOffset);
 
-    widget.onScroll(currentPositionPixels, maxPositionPixels);
+    final pixels = position.pixels;
+    _lastReportedProgress = max > 0 ? ((pixels / max) * 100.0).clamp(0.0, 100.0).toInt() : 100;
+    widget.onScroll(pixels, max);
     return true;
   }
 
@@ -99,21 +148,30 @@ class VerticalReadPageState extends State<VerticalReadPage> {
   /// - [value] 范围为0-100的值
   void jumpToProgress(double value) {
     if (!controller.hasClients) return;
-
-    double targetOffset = maxPositionPixels * (value / 100.0);
-
-    targetOffset = targetOffset.clamp(0, maxPositionPixels);
-
+    final max = maxPositionPixels;
+    final targetOffset = (max * (value / 100.0)).clamp(0.0, max);
     controller.jumpTo(targetOffset);
+  }
+
+  void notifyScrollEndNow() {
+    if (!controller.hasClients) return;
+    final position = controller.position;
+    if (!position.hasContentDimensions) return;
+    widget.onScrollEnd?.call(position.pixels, position.maxScrollExtent);
   }
 
   void resetPage() {
     text = widget.text;
     textStyle = widget.style;
-    images = List<String>.from(widget.images); //转换为纯净的List<String>
+    images = List<String>.from(widget.images);
     padding = widget.padding;
     paraIndent = widget.paraIndent;
     paraSpacing = widget.paraSpacing;
+    _paraBottomPadding = paraSpacing > 0 ? EdgeInsets.only(bottom: paraSpacing.toDouble()) : EdgeInsets.zero;
+    _lastReportedProgress = -1;
+    _chapterActionPending = false;
+    _resetEdgePullImmediate();
+
     if (text.isEmpty && images.isEmpty) {
       setState(() {
         _items = [];
@@ -138,12 +196,144 @@ class VerticalReadPageState extends State<VerticalReadPage> {
       return;
     }
 
-    //这里比较排版几何参数（fontSize, textStyle）是否有变化
-    //这里不能使用"widget.xxx != oldWidget.xxx"，这是在比较对象，而不是比较其中的参数。比如深浅模式切换导致页面重建，会重建TextStyle对象实例，最终误判
     if (newSig != _lastLayoutSig) {
       _lastLayoutSig = newSig;
       resetPage();
     }
+  }
+
+  void _resetEdgePullImmediate() {
+    _reboundController.stop();
+    _rawPullDistance = 0.0;
+    _hapticTriggered = false;
+    _edgePullOffset.value = 0.0;
+  }
+
+  void _animateEdgePullBack() {
+    _rawPullDistance = 0.0;
+    _hapticTriggered = false;
+    final current = _edgePullOffset.value;
+    if (current.abs() < 0.5) {
+      _edgePullOffset.value = 0.0;
+      return;
+    }
+    _reboundStartOffset = current;
+    _reboundController.forward(from: 0.0);
+  }
+
+  void _applyRawPull(double nextRaw) {
+    _reboundController.stop();
+    _rawPullDistance = nextRaw;
+    final sign = nextRaw >= 0 ? 1.0 : -1.0;
+    final absRaw = nextRaw.abs();
+    final visual = sign * _maxVisualOffset * (1.0 - math.exp(-absRaw / 135.0));
+    _edgePullOffset.value = visual;
+
+    final armed = visual.abs() >= _triggerOffset;
+    if (armed && !_hapticTriggered) {
+      _hapticTriggered = true;
+      HapticFeedback.lightImpact();
+    } else if (!armed && _hapticTriggered) {
+      _hapticTriggered = false;
+    }
+  }
+
+  void _triggerChapterSwitch(bool isPrev) {
+    _chapterActionPending = true;
+    _animateEdgePullBack();
+    if (isPrev) {
+      widget.onPrevChapter?.call();
+    } else {
+      widget.onNextChapter?.call();
+    }
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) {
+        _chapterActionPending = false;
+      }
+    });
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+
+    if (notification is OverscrollNotification) {
+      // Only respond to active user drags (ignore ballistic fling overscroll).
+      if (notification.dragDetails == null || _chapterActionPending) {
+        return false;
+      }
+
+      final delta = notification.overscroll;
+      if (delta < 0 && widget.onPrevChapter != null) {
+        // Pulling down at top -> positive _rawPullDistance
+        final base = _rawPullDistance > 0 ? _rawPullDistance : 0.0;
+        _applyRawPull(base - delta);
+      } else if (delta > 0 && widget.onNextChapter != null) {
+        // Pulling up at bottom -> negative _rawPullDistance
+        final base = _rawPullDistance < 0 ? _rawPullDistance : 0.0;
+        _applyRawPull(base - delta);
+      }
+      return false;
+    }
+
+    if (notification is ScrollUpdateNotification) {
+      if (_rawPullDistance != 0.0 && notification.scrollDelta != null) {
+        final delta = notification.scrollDelta!;
+        if (_rawPullDistance > 0 && delta > 0) {
+          final next = _rawPullDistance - delta;
+          if (next <= 0) {
+            _resetEdgePullImmediate();
+          } else {
+            _applyRawPull(next);
+          }
+        } else if (_rawPullDistance < 0 && delta < 0) {
+          final next = _rawPullDistance - delta;
+          if (next >= 0) {
+            _resetEdgePullImmediate();
+          } else {
+            _applyRawPull(next);
+          }
+        }
+      }
+      return false;
+    }
+
+    if (notification is ScrollEndNotification) {
+      final visual = _edgePullOffset.value;
+      if (!_chapterActionPending && visual.abs() >= _triggerOffset) {
+        _triggerChapterSwitch(visual > 0);
+      } else if (_edgePullOffset.value != 0.0 || _rawPullDistance != 0.0) {
+        _animateEdgePullBack();
+      }
+
+      if (notification.metrics.hasContentDimensions) {
+        final pixels = notification.metrics.pixels;
+        final max = notification.metrics.maxScrollExtent;
+        if (max > 0) {
+          final progress = ((pixels / max) * 100.0).clamp(0.0, 100.0).toInt();
+          if (progress != _lastReportedProgress) {
+            _lastReportedProgress = progress;
+            widget.onScroll(pixels, max);
+          }
+        }
+        widget.onScrollEnd?.call(pixels, max);
+      }
+      return false;
+    }
+
+    if (notification is UserScrollNotification && notification.direction == ScrollDirection.idle) {
+      if (_edgePullOffset.value != 0.0 && !_reboundController.isAnimating) {
+        final visual = _edgePullOffset.value;
+        if (!_chapterActionPending && visual.abs() >= _triggerOffset) {
+          _triggerChapterSwitch(visual > 0);
+        } else {
+          _animateEdgePullBack();
+        }
+      }
+    }
+
+    return false;
   }
 
   @override
@@ -155,22 +345,91 @@ class VerticalReadPageState extends State<VerticalReadPage> {
       });
     }
 
-    return CustomScrollView(
-      controller: controller,
-      slivers: [
-        SliverPadding(
-          padding: padding,
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate((_, index) {
-              final item = _items[index];
+    final mediaSize = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final int imageCacheWidth = (mediaSize.width * dpr).round().clamp(360, 2160);
+    final colorScheme = Theme.of(context).colorScheme;
+    final topSafeInset = MediaQuery.paddingOf(context).top;
 
-              switch (item.type) {
-                case ReaderItemType.text:
-                  return _buildText(item.content);
-                case ReaderItemType.image:
-                  return _buildImage(item.content, item.index!);
-              }
-            }, childCount: _items.length),
+    return Stack(
+      children: [
+        RepaintBoundary(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _handleScrollNotification,
+            child: ScrollConfiguration(
+              behavior: const _VerticalReaderScrollBehavior(),
+              child: CustomScrollView(
+                controller: controller,
+                dragStartBehavior: DragStartBehavior.down,
+                scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
+                physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+                slivers: [
+                  SliverPadding(
+                    padding: padding,
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (_, index) {
+                          final item = _items[index];
+                          switch (item.type) {
+                            case ReaderItemType.text:
+                              return _buildText(item.content);
+                            case ReaderItemType.image:
+                              return _buildImage(item.content, item.index!, imageCacheWidth);
+                          }
+                        },
+                        childCount: _items.length,
+                        addAutomaticKeepAlives: false,
+                        addRepaintBoundaries: false,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // Top & bottom edge pull indicator for prev/next chapter (isolated from list rebuilds)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: ValueListenableBuilder<double>(
+                valueListenable: _edgePullOffset,
+                builder: (_, pull, _) {
+                  if (pull.abs() < 2.0) {
+                    return const SizedBox.shrink();
+                  }
+                  final isTop = pull > 0;
+                  final progress = (pull.abs() / _triggerOffset).clamp(0.0, 1.0);
+                  final armed = pull.abs() >= _triggerOffset;
+                  return Align(
+                    alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
+                    child: Transform.translate(
+                      offset: Offset(
+                        0,
+                        isTop ? (topSafeInset + pull - 40.0) : (pull + 40.0),
+                      ),
+                      child: Opacity(
+                        opacity: progress,
+                        child: Transform.scale(
+                          scale: armed ? 1.08 : (0.85 + 0.15 * progress),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: armed ? colorScheme.primary : colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            padding: const EdgeInsets.all(12),
+                            child: Icon(
+                              isTop ? Icons.arrow_circle_up : Icons.arrow_circle_down,
+                              color: armed ? colorScheme.onPrimary : colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ],
@@ -178,37 +437,39 @@ class VerticalReadPageState extends State<VerticalReadPage> {
   }
 
   Widget _buildText(String content) {
-    return RepaintBoundary(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: paraSpacing.toDouble()),
-        child: RichText(
-          text: TextSpan(
-            style: textStyle,
-            children: [
-              WidgetSpan(
-                child: SizedBox(width: textStyle.fontSize! * paraIndent), //按汉字宽度缩进
-              ),
-              TextSpan(text: content),
-            ],
-          ),
-        ),
-      ),
+    final textWidget = Text(
+      content,
+      style: textStyle,
+      textScaler: TextScaler.noScaling,
+    );
+    if (paraSpacing <= 0) {
+      return textWidget;
+    }
+    return Padding(
+      padding: _paraBottomPadding,
+      child: textWidget,
     );
   }
 
-  Widget _buildImage(String url, int index) {
+  Widget _buildImage(String url, int index, int cacheWidth) {
     return RepaintBoundary(
       child: Padding(
         padding: const EdgeInsets.only(bottom: 20),
         child: GestureDetector(
-          onDoubleTap: () => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": widget.images, "index": index}),
-          onLongPress: () => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": widget.images, "index": index}),
+          onDoubleTap: () => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": images, "index": index}),
+          onLongPress: () => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": images, "index": index}),
           child: CachedNetworkImage(
             width: double.infinity,
             imageUrl: url,
             httpHeaders: kUserAgent,
             fit: BoxFit.fitWidth,
-            progressIndicatorBuilder: (context, url, progress) => Center(child: CircularProgressIndicator(value: progress.progress)),
+            memCacheWidth: cacheWidth,
+            maxWidthDiskCache: cacheWidth,
+            fadeInDuration: const Duration(milliseconds: 120),
+            progressIndicatorBuilder: (context, url, progress) => SizedBox(
+              height: 240,
+              child: Center(child: CircularProgressIndicator(value: progress.progress)),
+            ),
             errorWidget: (context, url, error) => Column(children: [const Icon(Icons.error_outline), Text(error.toString())]),
           ),
         ),
@@ -217,25 +478,30 @@ class VerticalReadPageState extends State<VerticalReadPage> {
   }
 
   void _splitItems() {
-    final paragraphs = widget.text.split('\n\n').where((e) => e.trim().isNotEmpty);
+    final indentPrefix = paraIndent > 0 ? '\u3000' * paraIndent : '';
+    final paragraphs = widget.text.split('\n\n');
 
-    _items = [];
-
-    for (var para in paragraphs) {
-      _items.add(ReaderItem.text(para.trimLeft()));
+    final items = <ReaderItem>[];
+    for (final para in paragraphs) {
+      final trimmed = para.trimLeft();
+      if (trimmed.isEmpty) continue;
+      items.add(ReaderItem.text(indentPrefix.isEmpty ? trimmed : '$indentPrefix$trimmed'));
     }
 
     for (int i = 0; i < widget.images.length; i++) {
-      _items.add(ReaderItem.image(widget.images[i], i));
+      items.add(ReaderItem.image(widget.images[i], i));
     }
+
+    _items = items;
   }
 
-  //排版几何参数的签名
+  // 排版几何参数的签名
   String _layoutSignature() {
     final s = widget.style;
     final p = widget.padding;
 
     return [
+      s.fontFamily,
       s.fontSize,
       s.height,
       s.letterSpacing,
@@ -256,9 +522,9 @@ enum ReaderItemType { text, image }
 class ReaderItem {
   final ReaderItemType type;
   final String content;
-  int? index;
+  final int? index;
 
-  ReaderItem.text(this.content) : type = ReaderItemType.text;
+  const ReaderItem.text(this.content) : type = ReaderItemType.text, index = null;
 
-  ReaderItem.image(this.content, this.index) : type = ReaderItemType.image;
+  const ReaderItem.image(this.content, this.index) : type = ReaderItemType.image;
 }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/constants.dart';
 import 'package:hikari_novel_flutter/main.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
+import 'package:hikari_novel_flutter/service/api_service.dart';
 import 'package:hikari_novel_flutter/widgets/state_page.dart';
 
 import '../../router/route_path.dart';
@@ -58,18 +60,27 @@ class LoginPage extends StatelessWidget {
                           webViewEnvironment: webViewEnvironment,
                           initialUrlRequest: URLRequest(url: WebUri(controller.url)),
                           initialSettings: controller.settings,
-                          onWebViewCreated: (webController) {
+                          onWebViewCreated: (webController) async {
                             controller.inAppWebViewController = webController;
+                            if (kUserAgentString == kFallbackUserAgent) {
+                              try {
+                                final ua = await webController.evaluateJavascript(source: "navigator.userAgent");
+                                if (ua is String && ua.trim().isNotEmpty) {
+                                  ApiService.instance.updateUserAgent(ua);
+                                }
+                              } catch (_) {}
+                            }
                           },
                           onLoadStart: (webController, webUri) {
                             controller.currentUrl.value = webUri.toString();
                           },
                           onLoadStop: (webController, webUri) async {
                             if (webUri != null) {
-                              controller.saveCookie(webUri);
+                              await controller.saveCookie(webUri);
                             }
 
-                            if (webUri.toString() == controller.url) {
+                            if (controller.pageState.value == PageState.success &&
+                                (webUri?.path.endsWith("/login.php") == true || webUri.toString() == controller.url)) {
                               await webController.evaluateJavascript(
                                 //去掉<浏览器进程>选项，防止获取到临时cookie
                                 source: """
@@ -97,10 +108,11 @@ class LoginPage extends StatelessWidget {
                 ),
               ),
             ),
+            Obx(() => Offstage(offstage: controller.pageState.value != PageState.loading, child: const LoadingPage())),
             Obx(
               () => Offstage(
                 offstage: controller.pageState.value != PageState.error,
-                child: ErrorMessage(msg: controller.errorMsg, action: () => Get.offAllNamed(RoutePath.welcome), buttonText: "re_login".tr),
+                child: ErrorMessage(msg: controller.errorMsg.value, action: () => Get.offAllNamed(RoutePath.welcome), buttonText: "re_login".tr),
               ),
             ),
           ],

@@ -21,13 +21,20 @@ class UserInfoController extends GetxController {
   }
 
   void getPage() async {
+    pageState.value = PageState.loading;
     final data = await ApiService.instance.getUserInfo();
     switch (data) {
       case Success():
         {
-          userInfo.value = Parser.getUserInfo(data.data);
-          LocalStorageService.instance.setUserInfo(userInfo.value!);
-          pageState.value = PageState.success;
+          try {
+            final parsed = Parser.getUserInfo(data.data);
+            userInfo.value = parsed;
+            LocalStorageService.instance.setUserInfo(parsed);
+            pageState.value = PageState.success;
+          } catch (e) {
+            errorMsg = e.toString();
+            pageState.value = PageState.error;
+          }
         }
       case Error():
         {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/models/custom_exception.dart';
 import 'package:wx_divider/wx_divider.dart';
@@ -14,27 +15,49 @@ class ErrorMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Text(
-            "error".tr,
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
-          ),
-          Padding(padding: EdgeInsets.symmetric(vertical: 10, horizontal: 20), child: _buildErrorInfo()),
-          action == null ? Container() : FilledButton.icon(onPressed: action, icon: Icon(iconData), label: Text(buttonText.tr)),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              "error".tr,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
+            ),
+            Flexible(
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8), child: _buildErrorInfo(context)),
+            ),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                if (action != null) FilledButton.icon(onPressed: action, icon: Icon(iconData), label: Text(buttonText.tr)),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: msg));
+                    if (context.mounted) {
+                      showSnackBar(message: "已复制错误详情", context: context);
+                    }
+                  },
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text("复制错误详情"),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildErrorInfo() {
+  Widget _buildErrorInfo(BuildContext context) {
     if (isSpecificMessage(msg)) {
-      return _getCommonErrorInfoView(msg);
+      return _getCommonErrorInfoView(context, msg);
     } else {
-      return SingleChildScrollView(child: Text(msg));
+      return SingleChildScrollView(child: SelectableText(msg));
     }
   }
 }
@@ -99,20 +122,22 @@ class EmptyPage extends StatelessWidget {
   }
 }
 
-Widget _getCommonErrorInfoView(String msg) {
-  late String tip;
+Widget _getCommonErrorInfoView(BuildContext? context, String msg) {
+  String tip = "";
   if (msg.contains(cloudflareChallengeExceptionMessage)) {
     tip = "cloudflare_challenge_exception_tip".tr;
   } else if (msg.contains(cloudflare403ExceptionMessage)) {
     tip = "cloudflare_403_exception_tip".tr;
   }
 
+  final dividerColor = (context != null ? Theme.of(context) : (Get.context != null ? Theme.of(Get.context!) : null))?.colorScheme.onSurface ?? Colors.grey;
+
   return SingleChildScrollView(
     child: Column(
       children: [
-        Text(tip),
+        if (tip.isNotEmpty) Text(tip),
         const SizedBox(height: 6),
-        WxDivider(pattern: WxDivider.dashed, color: Theme.of(Get.context!).colorScheme.onSurface, child: Text("Raw Message")),
+        WxDivider(pattern: WxDivider.dashed, color: dividerColor, child: Text("Raw Message")),
         const SizedBox(height: 6),
         Text(msg),
       ],
@@ -123,7 +148,7 @@ Widget _getCommonErrorInfoView(String msg) {
 Future showErrorDialog(String msg, List<Widget> actions) {
   late Widget content;
   if (isSpecificMessage(msg)) {
-    content = _getCommonErrorInfoView(msg);
+    content = _getCommonErrorInfoView(Get.context, msg);
   } else {
     content = SingleChildScrollView(child: Text(msg));
   }

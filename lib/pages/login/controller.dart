@@ -7,11 +7,11 @@ import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/main.dart';
 import 'package:hikari_novel_flutter/models/common/wenku8_node.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
-import 'package:hikari_novel_flutter/common/constants.dart';
 import 'package:hikari_novel_flutter/router/route_path.dart';
 import 'package:hikari_novel_flutter/service/api_service.dart';
 
 import '../../common/database/database.dart';
+import '../../common/log.dart';
 import '../../models/resource.dart';
 import '../../parser/parser.dart';
 import '../../service/db_service.dart';
@@ -23,11 +23,12 @@ class LoginController extends GetxController {
   final CookieManager cookieManager = CookieManager.instance(webViewEnvironment: webViewEnvironment);
   InAppWebViewController? inAppWebViewController;
   final GlobalKey webViewKey = GlobalKey();
-  final InAppWebViewSettings settings = InAppWebViewSettings(isInspectable: kDebugMode, userAgent: kUserAgent["User-Agent"], javaScriptEnabled: true);
+  final InAppWebViewSettings settings = InAppWebViewSettings(isInspectable: kDebugMode, javaScriptEnabled: true);
   RxString currentUrl = "".obs;
 
   Rx<PageState> pageState = PageState.success.obs;
-  String errorMsg = "";
+  RxString errorMsg = "".obs;
+  bool _isProcessingLogin = false;
 
   String get url => "${ApiService.instance.wenku8Node.node}/login.php";
 
@@ -39,41 +40,69 @@ class LoginController extends GetxController {
 
   Future<void> saveCookie(WebUri uri) async {
     showLoading.value = false;
+    if (_isProcessingLogin) return;
 
-    //存储cookie
-    if (uri.toString().contains("wenku8") == true) {
-      final getCookie = await cookieManager.getCookies(url: uri);
+    String stage = "checkUri";
+    try {
+      //存储cookie
+      if (uri.toString().contains("wenku8") == true) {
+        stage = "getCookies";
+        final getCookie = await cookieManager.getCookies(url: uri);
 
-      bool hasCookie = ["jieqiUserInfo", "jieqiVisitInfo"].every(
-        (keyword) => getCookie.any((cookieItem) => cookieItem.name.contains(keyword)),
-      ); //getCookie.any((cookieItem) => cookieItem.name == "jieqiUserInfo");
-      if (hasCookie) {
-        String cookie = "jieqiUserInfo=${getCookie.firstWhere((cookieItem) => cookieItem.name == "jieqiUserInfo").value};";
-        cookie += "jieqiVisitInfo=${getCookie.firstWhere((cookieItem) => cookieItem.name == "jieqiVisitInfo").value}";
-        LocalStorageService.instance.setCookie(cookie);
-        ApiService.instance.initCookie();
+        stage = "checkHasCookie";
+        bool hasCookie = ["jieqiUserInfo", "jieqiVisitInfo"].every(
+          (keyword) => getCookie.any(
+            (cookieItem) => cookieItem.name.trim() == keyword && (cookieItem.value?.toString().trim().isNotEmpty ?? false),
+          ),
+        );
+        if (hasCookie) {
+          _isProcessingLogin = true;
+          pageState.value = PageState.loading;
+          try {
+            await inAppWebViewController?.stopLoading();
+          } catch (_) {}
 
-        try {
-          await _getUserInfo();
-          await _refreshBookshelf();
-        } catch (e) {
-          LocalStorageService.instance.setCookie(null); //清空cookie
-          ApiService.instance.deleteCookie();
-
-          final controller = inAppWebViewController;
-          if (controller != null) {
-            inAppWebViewController = null;
-            controller.dispose(); //销毁webview，停止加载网页
+          // 保留当前域下的全部有效 Cookie（如 PHPSESSID、jieqiUserInfo、jieqiVisitInfo 等），
+          // 避免丢失会话 Cookie 导致后续请求重定向回登录页。
+          stage = "buildCookieString";
+          final Map<String, String> cookieMap = {};
+          for (final item in getCookie) {
+            final name = item.name.trim();
+            final rawValue = item.value?.toString().trim() ?? "";
+            if (name.isEmpty || rawValue.isEmpty) continue;
+            cookieMap[name] = ApiService.sanitizeCookieValue(rawValue);
           }
+          final cookie = cookieMap.entries.map((e) => "${e.key}=${e.value}").join("; ");
 
-          errorMsg = e.toString();
-          pageState.value = PageState.error;
+          stage = "saveLocalCookie";
+          LocalStorageService.instance.setCookie(cookie);
+          stage = "initCookie";
+          await ApiService.instance.initCookie();
 
-          return;
+          stage = "getUserInfo";
+          await _getUserInfo();
+          stage = "refreshBookshelf";
+          await _refreshBookshelf();
+
+          stage = "navigateToMain";
+          Get.offAllNamed(RoutePath.main);
         }
-
-        Get.offAllNamed(RoutePath.main);
       }
+    } catch (e, st) {
+      Log.e("Login failed ($stage): $e\n$st");
+
+      LocalStorageService.instance.setCookie(null); //清空cookie
+      try {
+        await ApiService.instance.deleteCookie();
+      } catch (_) {}
+      _isProcessingLogin = false;
+
+      try {
+        await inAppWebViewController?.stopLoading();
+      } catch (_) {}
+
+      errorMsg.value = e.toString();
+      pageState.value = PageState.error;
     }
   }
 
@@ -81,7 +110,8 @@ class LoginController extends GetxController {
     final data = await ApiService.instance.getUserInfo();
     switch (data) {
       case Success():
-        LocalStorageService.instance.setUserInfo(Parser.getUserInfo(data.data));
+        final info = Parser.getUserInfo(data.data);
+        LocalStorageService.instance.setUserInfo(info);
       case Error():
         {
           throw data.error;
@@ -92,10 +122,10 @@ class LoginController extends GetxController {
   Future<void> _refreshBookshelf() async {
     await DBService.instance.deleteAllBookshelf();
 
-    final futures = Iterable.generate(6, (index) async {
+    // 按顺序拉取 6 个书架，避免同时发出 6 个带 PHPSESSID 的并发请求触发站点限流或会话锁阻塞
+    for (int index = 0; index < 6; index++) {
       await _insertAll(index);
-    });
-    await Future.wait(futures);
+    }
   }
 
   Future<void> _insertAll(int index) async {

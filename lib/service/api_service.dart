@@ -26,9 +26,34 @@ class ApiService extends GetxService {
 
   Dio get dio => _client.dio;
 
-  void initCookie() => _client.initCookie();
+  Future<void> initCookie() => _client.initCookie();
 
-  void deleteCookie() => _client.deleteCookie();
+  Future<void> deleteCookie() => _client.deleteCookie();
+
+  void updateUserAgent(String userAgent) {
+    setRuntimeUserAgent(userAgent);
+    _client.dio.options.headers["User-Agent"] = kUserAgentString;
+  }
+
+  /// 仅对不符合 RFC 6265 cookie-octet 规范的字符进行百分号编码，
+  /// 避免破坏已 URL 编码的 `%XX` 值，同时防止 `dart:io.Cookie` 抛出 FormatException。
+  static String sanitizeCookieValue(String value) {
+    final StringBuffer out = StringBuffer();
+    for (final rune in value.runes) {
+      final bool isValidCookieOctet =
+          rune == 0x21 ||
+          (rune >= 0x23 && rune <= 0x2B) ||
+          (rune >= 0x2D && rune <= 0x3A) ||
+          (rune >= 0x3C && rune <= 0x5B) ||
+          (rune >= 0x5D && rune <= 0x7E);
+      if (isValidCookieOctet) {
+        out.writeCharCode(rune);
+      } else {
+        out.write(Uri.encodeComponent(String.fromCharCode(rune)));
+      }
+    }
+    return out.toString();
+  }
 
   Language get _language => LocalStorageService.instance.getLanguage();
 
@@ -279,20 +304,32 @@ class _ApiClient {
         ..interceptors.add(_CloudflareInterceptor())
         ..interceptors.add(CookieManager(_cookieJar));
 
-  void initCookie() {
+  Future<void> initCookie() async {
+    await _cookieJar.deleteAll();
     final localCookie = LocalStorageService.instance.getCookie();
-    if (localCookie == null) return;
+    if (localCookie == null || localCookie.trim().isEmpty) return;
 
-    final cookies = localCookie.split(';').map((e) => e.trim()).where((e) => e.contains('=')).map((e) {
-      final kv = e.split('=');
-      return ckjar.Cookie(kv[0], kv.sublist(1).join('='));
-    }).toList();
+    final List<ckjar.Cookie> cookies = [];
+    for (final rawPart in localCookie.split(';')) {
+      final part = rawPart.trim();
+      final eqIndex = part.indexOf('=');
+      if (eqIndex <= 0) continue;
+      final name = part.substring(0, eqIndex).trim();
+      final rawValue = part.substring(eqIndex + 1).trim();
+      if (name.isEmpty || rawValue.isEmpty) continue;
+      try {
+        cookies.add(ckjar.Cookie(name, ApiService.sanitizeCookieValue(rawValue)));
+      } catch (e) {
+        Log.e("Skip invalid cookie $name: $e");
+      }
+    }
+    if (cookies.isEmpty) return;
 
-    _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Cc.node), cookies);
-    _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Net.node), cookies);
+    await _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Cc.node), cookies);
+    await _cookieJar.saveFromResponse(Uri.parse(Wenku8Node.wwwWenku8Net.node), cookies);
   }
 
-  void deleteCookie() => _cookieJar.deleteAll();
+  Future<void> deleteCookie() => _cookieJar.deleteAll();
 
   Future<Resource> getCommonData(String url) async {
     try {
@@ -305,24 +342,36 @@ class _ApiClient {
 
   Future<Resource> get(String url, {required CharsetType charsetType}) async {
     try {
-      if (!url.contains("?")) url += "?";
-      switch (charsetType) {
-        case CharsetType.gbk:
-          url += "&charset=gbk";
-        case CharsetType.big5Hkscs:
-          url += "&charset=big5";
+      final node = LocalStorageService.instance.getWenku8Node();
+      final bool isWenku8Cc = node == Wenku8Node.wwwWenku8Cc;
+      // www.wenku8.cc 原生默认返回 GBK，且站点已停用 ?charset= 参数（携带会返回 nginx 403）
+      if (!isWenku8Cc) {
+        final sep = url.contains("?") ? "&" : "?";
+        switch (charsetType) {
+          case CharsetType.gbk:
+            url += "${sep}charset=gbk";
+          case CharsetType.big5Hkscs:
+            url += "${sep}charset=big5";
+        }
       }
 
       Log.d("$url ${charsetType.name}");
       final response = await dio.get(url);
-      final raw = await _checkRedirects(response) as Uint8List;
-      late String decodedHtml;
-      switch (charsetType) {
-        case CharsetType.gbk:
-          decodedHtml = GbkDecoder().convert(raw);
-        case CharsetType.big5Hkscs:
-          decodedHtml = Big5Decoder().convert(raw);
+      final finalResponse = await _checkRedirects(response);
+      final statusCode = finalResponse.statusCode ?? 0;
+      if (statusCode >= 400) {
+        return Error("HTTP $statusCode (${finalResponse.realUri})");
       }
+      final data = finalResponse.data;
+      if (data is! Uint8List) {
+        return Error("Unexpected response body: ${data.runtimeType}");
+      }
+      final String decodedHtml = isWenku8Cc
+          ? const GbkDecoder(allowInvalid: true).convert(data)
+          : switch (charsetType) {
+              CharsetType.gbk => const GbkDecoder(allowInvalid: true).convert(data),
+              CharsetType.big5Hkscs => const Big5Decoder(allowInvalid: true).convert(data),
+            };
       return Success(decodedHtml);
     } catch (e) {
       Log.e(e.toString());
@@ -330,32 +379,45 @@ class _ApiClient {
     }
   }
 
-  Future<dynamic> _checkRedirects(Response response) async {
-    if (response.statusCode != null && response.statusCode! >= 300 && response.statusCode! < 400) {
-      final location = response.headers.value('location');
-      if (location != null) {
-        final node = LocalStorageService.instance.getWenku8Node();
-        final redirectedResponse = await dio.get("${node.node}/$location");
-        return redirectedResponse.data;
+  Future<Response> _checkRedirects(Response response, {int maxRedirects = 3}) async {
+    Response current = response;
+    int hops = 0;
+    while (hops < maxRedirects && current.statusCode != null && current.statusCode! >= 300 && current.statusCode! < 400) {
+      final location = current.headers.value('location');
+      if (location == null || location.trim().isEmpty) {
+        break;
       }
+      final targetUri = current.realUri.resolve(location.trim());
+      Log.d("Redirect (${current.statusCode}) -> $targetUri");
+      current = await dio.getUri(targetUri);
+      hops++;
     }
-    return response.data;
+    return current;
   }
 
   Future<Resource> postForm(String url, {required Object? data, required CharsetType charsetType}) async {
     try {
+      final node = LocalStorageService.instance.getWenku8Node();
+      final bool isWenku8Cc = node == Wenku8Node.wwwWenku8Cc;
       final response = await dio.post(
         url,
         data: data,
         options: Options(contentType: Headers.formUrlEncodedContentType),
       );
-      String decodedHtml;
-      switch (charsetType) {
-        case CharsetType.gbk:
-          decodedHtml = GbkCodec().decode(response.data as Uint8List);
-        case CharsetType.big5Hkscs:
-          decodedHtml = Big5Codec().decode(response.data as Uint8List);
+      final statusCode = response.statusCode ?? 0;
+      if (statusCode >= 400) {
+        return Error("HTTP $statusCode (${response.realUri})");
       }
+      final raw = response.data;
+      if (raw is! Uint8List) {
+        return Error("Unexpected response body: ${raw.runtimeType}");
+      }
+      final String decodedHtml = isWenku8Cc
+          ? const GbkDecoder(allowInvalid: true).convert(raw)
+          : switch (charsetType) {
+              CharsetType.gbk => const GbkDecoder(allowInvalid: true).convert(raw),
+              CharsetType.big5Hkscs => const Big5Decoder(allowInvalid: true).convert(raw),
+            };
       return Success(decodedHtml);
     } catch (e) {
       Log.e(e.toString());
@@ -368,7 +430,11 @@ class _CloudflareInterceptor extends Interceptor {
   @override
   void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) async {
     final statusCode = response.statusCode;
-    if (statusCode == 403) {
+    final server = (response.headers.value('server') ?? '').toLowerCase();
+    final hasCfRay = response.headers.value('cf-ray') != null;
+    final isCloudflare = server.contains('cloudflare') || hasCfRay;
+
+    if (statusCode == 403 && isCloudflare) {
       handler.reject(Cloudflare403Exception(requestOptions: response.requestOptions));
       return;
     }

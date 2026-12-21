@@ -14,20 +14,34 @@ class ReaderBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      Decoration decoration;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final int decodeWidth = (mediaSize.width * dpr).round().clamp(360, 2160);
 
-      final bgImage = controller.currentBgImagePath.value;
-      final bgImageFile = bgImage == null || bgImage.isEmpty ? null : File(bgImage);
-      if (bgImageFile != null && bgImageFile.existsSync()) {
-        decoration = BoxDecoration(
-          image: DecorationImage(image: FileImage(bgImageFile), fit: BoxFit.cover),
-        );
-      } else {
-        decoration = BoxDecoration(color: controller.currentBgColor.value ?? Theme.of(context).colorScheme.surface);
-      }
-
-      return Container(decoration: decoration, child: child);
-    });
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: Obx(() {
+            final bgImage = controller.currentBgImagePath.value;
+            final fallbackColor = controller.currentBgColor.value ?? Theme.of(context).colorScheme.surface;
+            if (bgImage != null && bgImage.isNotEmpty) {
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: fallbackColor,
+                  image: DecorationImage(
+                    image: ResizeImage(FileImage(File(bgImage)), width: decodeWidth),
+                    fit: BoxFit.cover,
+                    onError: (_, _) {},
+                  ),
+                ),
+              );
+            }
+            return ColoredBox(color: fallbackColor);
+          }),
+        ),
+        child,
+      ],
+    );
   }
 }

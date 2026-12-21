@@ -62,7 +62,7 @@ class RankingView extends StatelessWidget {
                 Obx(
                   () => Offstage(
                     offstage: controller.pageState.value != PageState.error,
-                    child: ErrorMessage(msg: controller.errorMsg, action: () => controller.getPage(false)),
+                    child: ErrorMessage(msg: controller.errorMsg.value, action: () => controller.getPage(false)),
                   ),
                 ),
               ],
@@ -74,91 +74,27 @@ class RankingView extends StatelessWidget {
   }
 
   List<PopupMenuItem> _getRankingList() {
-    return [
-      PopupMenuItem(
-        child: Text("last_update".tr),
-        onTap: () {
-          controller.ranking.value = "last_update".tr;
-          controller.arg.value = "lastupdate";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("post_date".tr),
-        onTap: () {
-          controller.ranking.value = "post_date".tr;
-          controller.arg.value = "postdate";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("all_visit".tr),
-        onTap: () {
-          controller.ranking.value = "all_visit".tr;
-          controller.arg.value = "allvisit";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("all_vote".tr),
-        onTap: () {
-          controller.ranking.value = "all_vote".tr;
-          controller.arg.value = "allvote";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("good_num".tr),
-        onTap: () {
-          controller.ranking.value = "good_num".tr;
-          controller.arg.value = "goodnum";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("day_visit".tr),
-        onTap: () {
-          controller.ranking.value = "day_visit".tr;
-          controller.arg.value = "dayvisit";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("day_vote".tr),
-        onTap: () {
-          controller.ranking.value = "day_vote".tr;
-          controller.arg.value = "dayvote";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("month_visit".tr),
-        onTap: () {
-          controller.ranking.value = "month_visit".tr;
-          controller.arg.value = "monthvisit";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("month_vote".tr),
-        onTap: () {
-          controller.ranking.value = "month_vote".tr;
-          controller.arg.value = "monthvote";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("week_visit".tr),
-        onTap: () {
-          controller.ranking.value = "week_visit".tr;
-          controller.arg.value = "weekvisit";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("week_vote".tr),
-        onTap: () {
-          controller.ranking.value = "week_vote".tr;
-          controller.arg.value = "weekvote";
-        },
-      ),
-      PopupMenuItem(
-        child: Text("size".tr),
-        onTap: () {
-          controller.ranking.value = "size".tr;
-          controller.arg.value = "size";
-        },
-      ),
+    final items = <(String, String)>[
+      ("last_update".tr, "lastupdate"),
+      ("post_date".tr, "postdate"),
+      ("all_visit".tr, "allvisit"),
+      ("all_vote".tr, "allvote"),
+      ("good_num".tr, "goodnum"),
+      ("day_visit".tr, "dayvisit"),
+      ("day_vote".tr, "dayvote"),
+      ("month_visit".tr, "monthvisit"),
+      ("month_vote".tr, "monthvote"),
+      ("week_visit".tr, "weekvisit"),
+      ("week_vote".tr, "weekvote"),
+      ("size".tr, "size"),
     ];
+    return items
+        .map(
+          (item) => PopupMenuItem(
+            child: Text(item.$1),
+            onTap: () => controller.selectRanking(item.$1, item.$2),
+          ),
+        )
+        .toList();
   }
 }

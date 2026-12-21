@@ -102,16 +102,40 @@ class Parser {
     return list;
   }
 
+  static String _describeUnexpectedPage(Document document, String fallback) {
+    final blockTitles = document.getElementsByClassName('blocktitle').map((e) => e.text.trim()).where((e) => e.isNotEmpty).toList();
+    final blockContents = document.getElementsByClassName('blockcontent').map((e) => e.text.trim()).where((e) => e.isNotEmpty).toList();
+    if (blockTitles.isNotEmpty && blockContents.isNotEmpty) {
+      return "${blockTitles.first}: ${blockContents.first}";
+    }
+    if (document.querySelector('form[name="frmlogin"]') != null || document.querySelector('input[name="password"]') != null) {
+      return "登录状态未生效（服务器跳转回了登录页），请在登录页勾选有效期为一天及以上后重新登录";
+    }
+    final title = document.querySelector('title')?.text.trim() ?? '';
+    if (title.isNotEmpty) {
+      return "$fallback（页面标题：$title）";
+    }
+    return fallback;
+  }
+
   static NovelDetail getNovelDetail(String html) {
     bool isOffShelves = false;
     final Document document = parse(html);
     final Element? t1 = document.getElementById('content');
-    final Element t2 = t1!.getElementsByTagName('table')[0];
+    if (t1 == null) {
+      throw FormatException(_describeUnexpectedPage(document, '未能解析小说详情页面'));
+    }
+    final tables = t1.getElementsByTagName('table');
+    if (tables.isEmpty) {
+      throw FormatException(_describeUnexpectedPage(document, '小说详情页面缺少表格内容'));
+    }
+    final Element t2 = tables[0];
     final String title = t2.querySelector('span > b')?.text.trim() ?? '';
     final trs = t2.getElementsByTagName('tr');
-    final tds = trs[2].getElementsByTagName('td');
-    final String author = tds[1].text.trim().substring(5);
-    final String status = tds[2].text.trim().substring(5);
+    final tds = trs.length > 2 ? trs[2].getElementsByTagName('td') : <Element>[];
+    String safeSub(String s, int start) => s.length > start ? s.substring(start) : s;
+    final String author = tds.length > 1 ? safeSub(tds[1].text.trim(), 5) : '';
+    final String status = tds.length > 2 ? safeSub(tds[2].text.trim(), 5) : '';
     String finUpdate;
     try {
       finUpdate = tds[3].text.trim().substring(5) + "update".tr;
@@ -119,17 +143,19 @@ class Parser {
       isOffShelves = true;
       finUpdate = "delisted".tr;
     }
-    String imgUrl = t1.getElementsByTagName('img')[0].attributes['src'] ?? '';
+    final imgs = t1.getElementsByTagName('img');
+    String imgUrl = imgs.isNotEmpty ? (imgs[0].attributes['src'] ?? '') : '';
     imgUrl = ImageUrlHelper.normalize(imgUrl);
-    final table2 = t1.getElementsByTagName('table')[2];
-    final td2 = table2.getElementsByTagName('td')[1];
+    final table2 = tables.length > 2 ? tables[2] : t2;
+    final table2Tds = table2.getElementsByTagName('td');
+    final td2 = table2Tds.length > 1 ? table2Tds[1] : table2;
     final spans = td2.getElementsByTagName('span');
     String introduce = "";
     try {
       introduce = spans[5].innerHtml.replaceAll("<br>", "\n");
     } catch (_) {}
-    final String tag = spans[0].text;
-    String tempHeat = spans[1].text;
+    final String tag = spans.isNotEmpty ? spans[0].text : "";
+    String tempHeat = spans.length > 1 ? spans[1].text : "";
     bool isAnimated = false;
     try {
       table2.getElementsByTagName('td')[0].getElementsByTagName('span')[0].text;
@@ -153,13 +179,21 @@ class Parser {
       try {
         trending = "increase_rate".tr + tempHeat.substring(18, 20);
       } catch (_) {
-        trending = "increase_rate".tr + tempHeat.substring(18, 19);
+        try {
+          trending = "increase_rate".tr + tempHeat.substring(18, 19);
+        } catch (_) {
+          trending = "not_trending".tr;
+        }
       }
 
-      heat = "heat".tr + tempHeat.substring(5, 7);
+      try {
+        heat = "heat".tr + tempHeat.substring(5, 7);
+      } catch (_) {
+        heat = "not_trending".tr;
+      }
     }
 
-    final tags = tag.replaceRange(0, 7, "").split(" ");
+    final tags = tag.length > 7 ? tag.replaceRange(0, 7, "").split(" ") : <String>[];
 
     return NovelDetail(title, author, status, finUpdate, imgUrl, introduce, tags, heat, trending, isAnimated);
   }
@@ -182,26 +216,46 @@ class Parser {
     Document document = parse(html);
     Element? a = document.getElementById("centers");
     List<RecommendBlock> recommendBlockList = [];
-    for (int i = 1; i <= 3; i++) {
+    String extractAid(String url) {
+      final bookIdx = url.indexOf("book/");
+      final htmIdx = url.indexOf(".htm");
+      if (bookIdx != -1 && htmIdx != -1 && htmIdx > bookIdx + 5) {
+        return url.substring(bookIdx + 5, htmIdx);
+      }
+      return "";
+    }
+
+    final centerBlocks = a?.getElementsByClassName("block") ?? const <Element>[];
+    for (int i = 1; i <= 3 && i < centerBlocks.length; i++) {
       List<NovelCover> blockList = [];
-      Element? block = a?.getElementsByClassName("block")[i];
-      if (block == null) continue;
-      String blockTitle = block.getElementsByClassName("blocktitle")[0].text;
+      Element block = centerBlocks[i];
+      final titles = block.getElementsByClassName("blocktitle");
+      String blockTitle = titles.isNotEmpty ? titles[0].text : "";
       if (i == 1) {
         blockTitle = blockTitle.split("(")[0];
       }
       List<Element> tempBlock1Content = block.querySelectorAll("div[style='float: left;text-align:center;width: 95px; height:155px;overflow:hidden;']");
       for (var j in tempBlock1Content) {
-        String title = j.getElementsByTagName("a")[1].text;
-        String img = ImageUrlHelper.normalize(j.getElementsByTagName("img")[0].attributes["src"] ?? "");
-        String url = j.getElementsByTagName("a")[0].attributes["href"] ?? "";
-        String aid = url.contains("book/") ? url.substring(url.indexOf("book/") + 5, url.indexOf(".htm")) : "";
-        blockList.add(NovelCover(title, img, aid));
+        try {
+          final anchors = j.getElementsByTagName("a");
+          final imgs = j.getElementsByTagName("img");
+          if (anchors.length < 2 || imgs.isEmpty) continue;
+          String title = anchors[1].text;
+          String img = ImageUrlHelper.normalize(imgs[0].attributes["src"] ?? "");
+          String url = anchors[0].attributes["href"] ?? "";
+          String aid = extractAid(url);
+          if (aid.isNotEmpty) {
+            blockList.add(NovelCover(title, img, aid));
+          }
+        } catch (_) {
+          continue;
+        }
       }
       recommendBlockList.add(RecommendBlock(blockTitle, blockList));
     }
-    for (int i = 2; i <= 3; i++) {
-      Element? b = document.querySelectorAll("div.main")[i];
+    final mainDivs = document.querySelectorAll("div.main");
+    for (int i = 2; i <= 3 && i < mainDivs.length; i++) {
+      Element b = mainDivs[i];
       List<NovelCover> blockList = [];
       String blockTitle = b.querySelector("div.blocktitle")?.text ?? "";
       if (i == 3) {
@@ -210,16 +264,25 @@ class Parser {
       List<Element> tempBlock1Content = b.querySelectorAll("div[style='float: left;text-align:center;width: 95px; height:155px;overflow:hidden;']");
       for (var j in tempBlock1Content) {
         try {
-          String title = j.getElementsByTagName("a")[1].text;
-          final String img = ImageUrlHelper.normalize(j.getElementsByTagName("img")[0].attributes["src"] ?? "");
-          String url = j.getElementsByTagName("a")[0].attributes["href"] ?? "";
-          String aid = url.contains("book/") ? url.substring(url.indexOf("book/") + 5, url.indexOf(".htm")) : "";
-          blockList.add(NovelCover(title, img, aid));
-        } catch (e) {
+          final anchors = j.getElementsByTagName("a");
+          final imgs = j.getElementsByTagName("img");
+          if (anchors.length < 2 || imgs.isEmpty) continue;
+          String title = anchors[1].text;
+          final String img = ImageUrlHelper.normalize(imgs[0].attributes["src"] ?? "");
+          String url = anchors[0].attributes["href"] ?? "";
+          String aid = extractAid(url);
+          if (aid.isNotEmpty) {
+            blockList.add(NovelCover(title, img, aid));
+          }
+        } catch (_) {
           continue;
         }
       }
       recommendBlockList.add(RecommendBlock(blockTitle, blockList));
+    }
+
+    if (recommendBlockList.isEmpty && isError(html)) {
+      throw FormatException(_describeUnexpectedPage(document, '未能解析推荐页面'));
     }
 
     return recommendBlockList;
@@ -297,7 +360,7 @@ class Parser {
       RegExp regExp = RegExp(r"rid=(\d+)");
       RegExpMatch? match = regExp.firstMatch(reply);
       if (match != null) {
-        reply = match.group(1)!;
+        reply = match.group(1) ?? reply;
       }
       final contentText = a0?.text.trim() ?? '';
       final viewAndReply = tds[1].text.trim();
@@ -382,27 +445,39 @@ class Parser {
   static Bookshelf getBookshelf(String html, int classId) {
     final document = parse(html);
 
+    if (isError(html)) {
+      throw FormatException(_describeUnexpectedPage(document, '获取书架失败'));
+    }
+
     final content = document.getElementById('content');
     if (content == null) {
-      throw StateError('Element with id "content" not found');
+      throw FormatException(_describeUnexpectedPage(document, '未能解析书架页面（缺少 content 节点）'));
     }
 
     final List<BookshelfNovelInfo> novels = [];
     final rows = content.getElementsByTagName('tr');
     for (final row in rows) {
       if (row.attributes.containsKey('align')) continue;
-      final firstTd = row.getElementsByTagName('td').isNotEmpty ? row.getElementsByTagName('td')[0] : null;
-      if (firstTd != null && firstTd.classes.contains('foot')) continue;
+      final tds = row.getElementsByTagName('td');
+      if (tds.length < 2) continue;
+      final firstTd = tds[0];
+      if (firstTd.classes.contains('foot')) continue;
 
-      final bid = row.getElementsByTagName('td')[0].querySelector('input')?.attributes['value'] ?? '';
+      final bid = firstTd.querySelector('input')?.attributes['value'] ?? '';
 
-      final linkEl = row.getElementsByTagName('td')[1].querySelector('a');
+      final linkEl = tds[1].querySelector('a');
       final bookUrl = linkEl?.attributes['href'] ?? '';
       final title = linkEl?.text.trim() ?? '';
+      if (bookUrl.isEmpty || title.isEmpty) continue;
 
-      final aidStart = bookUrl.indexOf('aid=') + 4;
-      final aidEnd = bookUrl.indexOf('&', aidStart);
-      final aid = aidStart >= 4 && aidEnd > aidStart ? bookUrl.substring(aidStart, aidEnd) : '';
+      final aidKeyIdx = bookUrl.indexOf('aid=');
+      String aid = '';
+      if (aidKeyIdx != -1) {
+        final aidStart = aidKeyIdx + 4;
+        final aidEnd = bookUrl.indexOf('&', aidStart);
+        aid = aidEnd > aidStart ? bookUrl.substring(aidStart, aidEnd) : bookUrl.substring(aidStart);
+      }
+      if (aid.isEmpty) continue;
 
       String imgUrl;
       if (aid.length <= 3) {
@@ -414,11 +489,6 @@ class Parser {
       novels.add(BookshelfNovelInfo(bid: bid, aid: aid, url: bookUrl, title: title, img: imgUrl));
     }
 
-    final gridtop = content.querySelector('div.gridtop')?.text.trim() ?? '';
-    var shelfTitle = gridtop.length > 4 ? gridtop.substring(4) : gridtop;
-    shelfTitle = shelfTitle.split('。').first.trim();
-    shelfTitle = shelfTitle.length > 3 ? shelfTitle.substring(3) : shelfTitle;
-
     return Bookshelf(list: novels, classId: classId.toString());
   }
 
@@ -427,28 +497,105 @@ class Parser {
     var blockContent = document.getElementsByClassName("blockcontent");
     if (blockContent.isNotEmpty) {
       var targetDiv = blockContent[0].querySelector("div[style='padding:10px']");
-      return targetDiv!.text;
+      return targetDiv?.text ?? blockContent[0].text.trim();
     }
     return "";
   }
 
   static UserInfo getUserInfo(String html) {
-    Document document = parse(html);
-    Element content = document.getElementById('content')!;
-    Element tbody = content.querySelector('tbody')!;
-    List<Element> rows = tbody.querySelectorAll('tr');
-    Element row0 = rows[0];
-    String avatar = row0.querySelectorAll('td')[2].querySelector('img')!.attributes['src']!.replaceAll("https", "http");
-    String userID = row0.querySelectorAll('td')[1].text.trim();
-    String userName = rows[2].querySelectorAll('td')[1].text.trim();
-    String userLevel = rows[4].querySelectorAll('td')[1].text.trim();
-    String email = rows[7].querySelector('a')!.text.trim();
-    String signUpDate = rows[12].querySelectorAll('td')[1].text.trim();
-    String contribution = rows[13].querySelectorAll('td')[1].text.trim();
-    String experience = rows[14].querySelectorAll('td')[1].text.trim();
-    String score = rows[15].querySelectorAll('td')[1].text.trim();
-    String maxBookcase = rows[18].querySelectorAll('td')[1].text.trim();
-    String maxRecommend = rows[19].querySelectorAll('td')[1].text.trim();
+    if (html.trim().isEmpty) {
+      throw const FormatException('获取用户信息失败：服务器返回空页面');
+    }
+    final Document document = parse(html);
+    if (isError(html)) {
+      throw FormatException(_describeUnexpectedPage(document, '获取用户信息失败'));
+    }
+
+    final Element? content = document.getElementById('content');
+    if (content == null) {
+      throw FormatException(_describeUnexpectedPage(document, '获取用户信息失败（未找到页面主体 content）'));
+    }
+
+    final Element? tableContainer = content.querySelector('tbody') ?? content.querySelector('table');
+    if (tableContainer == null) {
+      throw FormatException(_describeUnexpectedPage(document, '获取用户信息失败（未找到用户信息表格）'));
+    }
+
+    final List<Element> rows = tableContainer.querySelectorAll('tr');
+    if (rows.isEmpty) {
+      throw FormatException(_describeUnexpectedPage(document, '获取用户信息失败（用户信息表格为空）'));
+    }
+
+    // 同时支持按字段名匹配与原始行号兜底，避免站点微调表格行或缺少 <a>/<img> 标签时触发空指针异常
+    final Map<String, Element> labelCells = {};
+    for (final row in rows) {
+      final tds = row.querySelectorAll('td');
+      if (tds.length >= 2) {
+        final normalizedKey = tds[0].text.replaceAll(RegExp(r'[\s：:]+'), '').trim().toLowerCase();
+        if (normalizedKey.isNotEmpty) {
+          labelCells.putIfAbsent(normalizedKey, () => tds[1]);
+        }
+      }
+    }
+
+    String readField(List<String> labels, int fallbackRowIndex, {bool preferLinkText = false}) {
+      for (final label in labels) {
+        final cell = labelCells[label.toLowerCase()];
+        if (cell != null) {
+          if (preferLinkText) {
+            final linkText = cell.querySelector('a')?.text.trim() ?? '';
+            if (linkText.isNotEmpty) return linkText;
+          }
+          final text = cell.text.trim();
+          if (text.isNotEmpty) return text;
+        }
+      }
+      if (fallbackRowIndex >= 0 && fallbackRowIndex < rows.length) {
+        final row = rows[fallbackRowIndex];
+        if (preferLinkText) {
+          final linkText = row.querySelector('a')?.text.trim() ?? '';
+          if (linkText.isNotEmpty) return linkText;
+        }
+        final tds = row.querySelectorAll('td');
+        if (tds.length > 1) {
+          return tds[1].text.trim();
+        }
+      }
+      return '';
+    }
+
+    String? rawAvatar;
+    final row0Tds = rows[0].querySelectorAll('td');
+    if (row0Tds.length > 2) {
+      rawAvatar = row0Tds[2].querySelector('img')?.attributes['src'];
+    }
+    rawAvatar ??= tableContainer.querySelector('img')?.attributes['src'];
+
+    String avatar = '';
+    if (rawAvatar != null && rawAvatar.trim().isNotEmpty) {
+      final trimmed = rawAvatar.trim();
+      if (trimmed.startsWith('/')) {
+        avatar = '${ApiService.instance.wenku8Node.node}$trimmed';
+      } else {
+        avatar = ImageUrlHelper.normalize(trimmed);
+      }
+    }
+
+    final String userID = readField(['用户id', '用戶id', 'uid'], 0);
+    final String userName = readField(['昵称', '暱稱', '用户名', '用戶名'], 2);
+    final String userLevel = readField(['等级', '等級', '头衔', '頭銜'], 4);
+    final String email = readField(['email', '邮箱', '郵箱', '电子邮箱', '電子郵箱'], 7, preferLinkText: true);
+    final String signUpDate = readField(['注册日期', '註冊日期'], 12);
+    final String contribution = readField(['贡献值', '貢獻值'], 13);
+    final String experience = readField(['经验值', '經驗值'], 14);
+    final String score = readField(['现有积分', '現有積分', '当前积分', '當前積分', '积分', '積分'], 15);
+    final String maxBookcase = readField(['书架最大收藏量', '書架最大收藏量'], 18);
+    final String maxRecommend = readField(['每天允许推荐次数', '每天允許推薦次數'], 19);
+
+    if (userID.isEmpty && userName.isEmpty) {
+      throw FormatException(_describeUnexpectedPage(document, '未能从页面中解析出用户ID或用户名'));
+    }
+
     return UserInfo(
       avatar: avatar,
       uid: userID,
@@ -511,7 +658,13 @@ class Parser {
   static Content getContent(String html) {
     // 解析HTML并提取核心内容
     Document document = parse(html);
-    Element contentElement = document.getElementById('content')!;
+    if (isError(html)) {
+      throw FormatException(_describeUnexpectedPage(document, '获取章节内容失败'));
+    }
+    Element? contentElement = document.getElementById('content');
+    if (contentElement == null) {
+      throw FormatException(_describeUnexpectedPage(document, '未能解析章节正文（缺少 content 节点）'));
+    }
 
     // 提取所有img标签的src属性到List
     List<String> imgSrcList = [];
