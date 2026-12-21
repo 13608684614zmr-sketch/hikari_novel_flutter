@@ -1,6 +1,7 @@
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
 import 'package:responsive_grid_list/responsive_grid_list.dart';
 
@@ -138,9 +139,9 @@ class SearchPage extends StatelessWidget {
                     child: Padding(
                       padding: EdgeInsets.zero,
                       child: ResponsiveGridList(
-                        minItemWidth: 100,
-                        horizontalGridSpacing: 4,
-                        verticalGridSpacing: 4,
+                        minItemWidth: context.isDesktop ? 140 : 100,
+                        horizontalGridSpacing: context.isDesktop ? 10 : 4,
+                        verticalGridSpacing: context.isDesktop ? 10 : 4,
                         children: controller.data.map((item) {
                           return NovelCoverCard(novelCover: item);
                         }).toList(),

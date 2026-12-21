@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/reader_direction.dart';
 import 'package:hikari_novel_flutter/pages/reader/controller.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/custom_header.dart';
@@ -29,6 +33,8 @@ class _ReaderPageState extends State<ReaderPage> {
   final controller = Get.put(ReaderController());
 
   final GlobalKey<VerticalReadPageState> _verticalReadPageKey = GlobalKey();
+  final FocusNode _focusNode = FocusNode();
+  DateTime _lastWheelTurn = DateTime.fromMillisecondsSinceEpoch(0);
   static const MethodChannel _volumeKeyChannel = MethodChannel('hikari/reader_volume_keys');
 
   @override
@@ -52,8 +58,188 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _volumeKeyChannel.setMethodCallHandler(null);
     super.dispose();
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (!kIsDesktopPlatform) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+
+    final bool isDown = event is KeyDownEvent;
+    final key = event.logicalKey;
+    final bool isCtrl = HardwareKeyboard.instance.isControlPressed;
+    final bool isAlt = HardwareKeyboard.instance.isAltPressed;
+    final bool isShift = HardwareKeyboard.instance.isShiftPressed;
+
+    if (key == LogicalKeyboardKey.f11 && isDown) {
+      controller.toggleDesktopFullscreen();
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.escape && isDown) {
+      if (controller.showCatalogueDrawer.value || controller.showSettingsDrawer.value) {
+        controller.closeDesktopDrawers();
+        return KeyEventResult.handled;
+      }
+      if (controller.showBar.value) {
+        controller.showBar.value = false;
+        return KeyEventResult.handled;
+      }
+      if (controller.isDesktopFullscreen.value) {
+        controller.setDesktopFullscreen(false);
+        return KeyEventResult.handled;
+      }
+      Get.back();
+      return KeyEventResult.handled;
+    }
+
+    if (isCtrl && !isAlt && isDown) {
+      if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add || key == LogicalKeyboardKey.numpadAdd) {
+        controller.adjustFontSize(1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract) {
+        controller.adjustFontSize(-1);
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (!isCtrl && !isAlt && isDown) {
+      if (key == LogicalKeyboardKey.keyC) {
+        controller.toggleCatalogueDrawer();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyS) {
+        controller.toggleSettingsDrawer();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyM || key == LogicalKeyboardKey.enter) {
+        controller.showBar.value = !controller.showBar.value;
+        return KeyEventResult.handled;
+      }
+    }
+
+    // 侧边面板展开时不拦截阅读翻页按键
+    if (controller.showCatalogueDrawer.value || controller.showSettingsDrawer.value) {
+      return KeyEventResult.ignored;
+    }
+    if (controller.pageState.value != PageState.success) {
+      return KeyEventResult.ignored;
+    }
+
+    final direction = controller.readerSettingsState.value.direction;
+    if (direction == ReaderDirection.upToDown) {
+      if (key == LogicalKeyboardKey.arrowDown) {
+        _verticalReadPageKey.currentState?.scrollBy(140);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp) {
+        _verticalReadPageKey.currentState?.scrollBy(-140);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.pageDown) {
+        _verticalReadPageKey.currentState?.scrollPage(down: true);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.pageUp) {
+        _verticalReadPageKey.currentState?.scrollPage(down: false);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.space) {
+        _verticalReadPageKey.currentState?.scrollPage(down: !isShift);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.home && isDown) {
+        _verticalReadPageKey.currentState?.scrollToTop();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.end && isDown) {
+        _verticalReadPageKey.currentState?.scrollToBottom();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft && isDown) {
+        controller.prevChapter();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowRight && isDown) {
+        controller.nextChapter();
+        return KeyEventResult.handled;
+      }
+    } else if (isDown) {
+      final isRtl = direction == ReaderDirection.rightToLeft;
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        isRtl ? controller.nextPage() : controller.prevPage();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowRight) {
+        isRtl ? controller.prevPage() : controller.nextPage();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.arrowDown || (key == LogicalKeyboardKey.space && !isShift)) {
+        controller.nextPage();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.arrowUp || (key == LogicalKeyboardKey.space && isShift)) {
+        controller.prevPage();
+        return KeyEventResult.handled;
+      }
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  void _openCatalogue(BuildContext context) {
+    if (context.isDesktop) {
+      controller.toggleCatalogueDrawer();
+    } else {
+      _showCatalogue(context);
+    }
+  }
+
+  void _openSettings(BuildContext context) {
+    if (context.isDesktop) {
+      controller.toggleSettingsDrawer();
+    } else {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            leading: IconButton(onPressed: Get.back, icon: const Icon(Icons.close)),
+            title: Text("setting".tr),
+          ),
+          body: ReaderSettingPage(),
+        ),
+      );
+    }
+  }
+
+  void _showShortcutHelp(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.keyboard_outlined, size: 22),
+            const SizedBox(width: 8),
+            Text("keyboard_shortcuts".tr),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SelectableText(
+            "shortcut_help_content".tr,
+            style: const TextStyle(height: 1.7),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text("confirm".tr)),
+        ],
+      ),
+    );
   }
 
   EdgeInsets _contentPadding(BuildContext context, {required bool inPageStatusBar}) => EdgeInsets.fromLTRB(
@@ -66,7 +252,7 @@ class _ReaderPageState extends State<ReaderPage> {
   );
 
   TextStyle _textStyle(BuildContext context) => TextStyle(
-    fontFamily: controller.readerSettingsState.value.textFamily,
+    fontFamily: controller.readerSettingsState.value.textFamily ?? (!Platform.isAndroid && Platform.isWindows ? "Microsoft YaHei" : null),
     height: controller.readerSettingsState.value.lineSpacing,
     fontSize: controller.readerSettingsState.value.fontSize,
     color: controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface,
@@ -84,149 +270,253 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          Obx(
-            () => controller.pageState.value == PageState.success
-                ? ReaderBackground(
-                    child: Obx(
-                      () => Padding(
-                        padding: EdgeInsets.only(bottom: _useOverlayBottomStatusBar() ? kStatusBarPadding + MediaQuery.of(context).padding.bottom : 0),
-                        child: _buildReadPage(context),
+    final isDesktop = context.isDesktop;
+
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
+        body: Stack(
+          children: [
+            Obx(
+              () => controller.pageState.value == PageState.success
+                  ? ReaderBackground(
+                      child: Obx(
+                        () => Padding(
+                          padding: EdgeInsets.only(bottom: _useOverlayBottomStatusBar() ? kStatusBarPadding + MediaQuery.of(context).padding.bottom : 0),
+                          child: _buildReadPage(context),
+                        ),
                       ),
-                    ),
-                  )
-                : Container(),
-          ),
-          Obx(() => Offstage(offstage: controller.pageState.value != PageState.loading, child: const LoadingPage())),
-          Obx(
-            () => Offstage(
-              offstage: controller.pageState.value != PageState.error,
-              child: ErrorMessage(msg: controller.errorMsg, action: controller.getContent),
+                    )
+                  : Container(),
             ),
-          ),
-          _buildBottomStatusBar(context),
-          const TtsFloatingController(),
-          Obx(() {
-            //顶栏
-            double statusBarHeight = MediaQuery.of(context).padding.top;
-            return AnimatedPositioned(
-              top: controller.showBar.value ? 0 : -(kToolbarHeight + statusBarHeight),
-              left: 0,
-              right: 0,
-              duration: Duration(milliseconds: 100),
-              child: AppBar(backgroundColor: Theme.of(context).colorScheme.secondaryContainer, title: Text(controller.chapterTitle.value), titleSpacing: 0),
-            );
-          }),
-          Obx(() {
-            //底栏
-            double navigationBarHeight = MediaQuery.of(context).padding.bottom;
-            int bottomBarHeight = 100;
-            return AnimatedPositioned(
-              left: 0,
-              right: 0,
-              bottom: controller.showBar.value ? 0 : -(navigationBarHeight + bottomBarHeight),
-              duration: const Duration(milliseconds: 100),
-              child: Container(
-                height: navigationBarHeight + bottomBarHeight,
-                color: Theme.of(context).colorScheme.secondaryContainer,
-                alignment: Alignment.center,
-                child: Obx(
-                  () => Column(
-                    children: [
-                      SizedBox(width: double.infinity, child: _buildProgressBar(context)),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: IconButton(
-                              onPressed: () {
-                                if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
-                                  controller.nextChapter();
-                                } else {
-                                  controller.prevChapter();
-                                }
-                              },
-                              icon: const Icon(Icons.arrow_back),
+            Obx(() => Offstage(offstage: controller.pageState.value != PageState.loading, child: const LoadingPage())),
+            Obx(
+              () => Offstage(
+                offstage: controller.pageState.value != PageState.error,
+                child: ErrorMessage(msg: controller.errorMsg, action: controller.getContent),
+              ),
+            ),
+            _buildBottomStatusBar(context),
+            const TtsFloatingController(),
+            Obx(() {
+              //顶栏
+              double statusBarHeight = MediaQuery.of(context).padding.top;
+              return AnimatedPositioned(
+                top: controller.showBar.value ? 0 : -(kToolbarHeight + statusBarHeight),
+                left: 0,
+                right: 0,
+                duration: const Duration(milliseconds: 120),
+                child: AppBar(
+                  backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+                  title: Text(controller.chapterTitle.value, overflow: TextOverflow.ellipsis),
+                  titleSpacing: 0,
+                  actions: isDesktop
+                      ? [
+                          IconButton(
+                            tooltip: "${"catalogue".tr} (C)",
+                            onPressed: () => _openCatalogue(context),
+                            icon: const Icon(Icons.list_alt),
+                          ),
+                          IconButton(
+                            tooltip: "${"setting".tr} (S)",
+                            onPressed: () => _openSettings(context),
+                            icon: const Icon(Icons.tune),
+                          ),
+                          Obx(
+                            () => IconButton(
+                              tooltip: "${controller.isDesktopFullscreen.value ? "exit_fullscreen".tr : "fullscreen".tr} (F11)",
+                              onPressed: controller.toggleDesktopFullscreen,
+                              icon: Icon(controller.isDesktopFullscreen.value ? Icons.fullscreen_exit : Icons.fullscreen),
                             ),
                           ),
-                          Expanded(
-                            child: IconButton(onPressed: () => _showCatalogue(context), icon: const Icon(Icons.list_alt)),
+                          IconButton(
+                            tooltip: "keyboard_shortcuts".tr,
+                            onPressed: () => _showShortcutHelp(context),
+                            icon: const Icon(Icons.keyboard_outlined),
                           ),
-                          Expanded(
-                            child: IconButton(
-                              onPressed: () => showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                showDragHandle: true,
-                                builder: (_) => Scaffold(
-                                  appBar: AppBar(
-                                    leading: IconButton(onPressed: Get.back, icon: const Icon(Icons.close)),
-                                    title: Text("setting".tr),
-                                  ),
-                                  body: ReaderSettingPage(),
+                          const SizedBox(width: 6),
+                        ]
+                      : null,
+                ),
+              );
+            }),
+            Obx(() {
+              //底栏
+              double navigationBarHeight = MediaQuery.of(context).padding.bottom;
+              int bottomBarHeight = 100;
+              return AnimatedPositioned(
+                left: 0,
+                right: 0,
+                bottom: controller.showBar.value ? 0 : -(navigationBarHeight + bottomBarHeight),
+                duration: const Duration(milliseconds: 120),
+                child: Container(
+                  height: navigationBarHeight + bottomBarHeight,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  alignment: Alignment.center,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: isDesktop ? 760 : double.infinity),
+                    child: Obx(
+                      () => Column(
+                        children: [
+                          SizedBox(width: double.infinity, child: _buildProgressBar(context)),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft ? "next_chapter".tr : "prev_chapter".tr,
+                                  onPressed: () {
+                                    if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
+                                      controller.nextChapter();
+                                    } else {
+                                      controller.prevChapter();
+                                    }
+                                  },
+                                  icon: const Icon(Icons.arrow_back),
                                 ),
                               ),
-                              icon: const Icon(Icons.settings_outlined),
-                            ),
-                          ),
-                          TtsService.instance.enabled.value
-                              ? Expanded(
-                                  child: IconButton(
-                                    tooltip: "listen_to_books".tr,
-                                    onPressed: () async {
-                                      final tts = TtsService.instance;
-                                      final text = controller.text.value;
-                                      final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-                                      if (cleaned.isEmpty) {
-                                        showSnackBar(message: "chapter_content_loading_tip".tr, context: context);
-                                        return;
-                                      }
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: "catalogue".tr,
+                                  onPressed: () => _openCatalogue(context),
+                                  icon: const Icon(Icons.list_alt),
+                                ),
+                              ),
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: "setting".tr,
+                                  onPressed: () => _openSettings(context),
+                                  icon: const Icon(Icons.settings_outlined),
+                                ),
+                              ),
+                              TtsService.instance.enabled.value
+                                  ? Expanded(
+                                      child: IconButton(
+                                        tooltip: "listen_to_books".tr,
+                                        onPressed: () async {
+                                          final tts = TtsService.instance;
+                                          final text = controller.text.value;
+                                          final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+                                          if (cleaned.isEmpty) {
+                                            showSnackBar(message: "chapter_content_loading_tip".tr, context: context);
+                                            return;
+                                          }
 
-                                      if (tts.isPlaying.value) {
-                                        await tts.stop();
-                                        return;
-                                      }
-                                      if (tts.isPaused.value && tts.isSessionActive.value) {
-                                        await tts.resumeSession();
-                                        return;
-                                      }
+                                          if (tts.isPlaying.value) {
+                                            await tts.stop();
+                                            return;
+                                          }
+                                          if (tts.isPaused.value && tts.isSessionActive.value) {
+                                            await tts.resumeSession();
+                                            return;
+                                          }
 
-                                      await tts.startChapter(cleaned);
-                                    },
-                                    icon: Obx(() {
-                                      final tts = TtsService.instance;
-                                      if (tts.isPlaying.value) {
-                                        return const Icon(Icons.stop_circle_outlined);
-                                      }
-                                      return const Icon(Icons.play_circle_outline);
-                                    }),
-                                  ),
-                                )
-                              : Container(),
-                          Expanded(
-                            child: IconButton(
-                              onPressed: () {
-                                if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
-                                  controller.prevChapter();
-                                } else {
-                                  controller.nextChapter();
-                                }
-                              },
-                              icon: const Icon(Icons.arrow_forward),
-                            ),
+                                          await tts.startChapter(cleaned);
+                                        },
+                                        icon: Obx(() {
+                                          final tts = TtsService.instance;
+                                          if (tts.isPlaying.value) {
+                                            return const Icon(Icons.stop_circle_outlined);
+                                          }
+                                          return const Icon(Icons.play_circle_outline);
+                                        }),
+                                      ),
+                                    )
+                                  : Container(),
+                              Expanded(
+                                child: IconButton(
+                                  tooltip: controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft ? "prev_chapter".tr : "next_chapter".tr,
+                                  onPressed: () {
+                                    if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
+                                      controller.prevChapter();
+                                    } else {
+                                      controller.nextChapter();
+                                    }
+                                  },
+                                  icon: const Icon(Icons.arrow_forward),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+            if (isDesktop) _buildDesktopSidePanels(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopSidePanels(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Obx(() {
+      final showCatalogue = controller.showCatalogueDrawer.value;
+      final showSettings = controller.showSettingsDrawer.value;
+      final isOpen = showCatalogue || showSettings;
+      if (!isOpen) return const SizedBox.shrink();
+
+      final double panelWidth = showSettings ? 400 : 360;
+
+      return Positioned.fill(
+        child: Stack(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: controller.closeDesktopDrawers,
+              child: ColoredBox(color: Colors.black.withValues(alpha: showSettings ? 0.14 : 0.28)),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Material(
+                elevation: 12,
+                color: colorScheme.surface,
+                child: SizedBox(
+                  width: panelWidth,
+                  height: double.infinity,
+                  child: Column(
+                    children: [
+                      Container(
+                        height: 52,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerLow,
+                          border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.45))),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(showSettings ? Icons.tune : Icons.list_alt, size: 20, color: colorScheme.primary),
+                            const SizedBox(width: 10),
+                            Text(
+                              showSettings ? "setting".tr : "catalogue".tr,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: "Esc",
+                              onPressed: controller.closeDesktopDrawers,
+                              icon: const Icon(Icons.close, size: 20),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: showSettings ? ReaderSettingPage() : _buildCatalogueList(context, isSidePanel: true),
                       ),
                     ],
                   ),
                 ),
               ),
-            );
-          }),
-        ],
-      ),
-    );
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   Widget _buildReadPage(BuildContext context) {
@@ -254,8 +544,13 @@ class _ReaderPageState extends State<ReaderPage> {
           style: _textStyle(context),
           paraSpacing: controller.readerSettingsState.value.readerParaSpacing,
           paraIndent: controller.readerSettingsState.value.readerParaIndent,
+          maxContentWidth: controller.readerSettingsState.value.maxContentWidth,
+          chapterTitle: controller.chapterTitle.value,
+          hasPrevChapter: controller.hasPrevChapter,
+          hasNextChapter: controller.hasNextChapter,
           onPrevChapter: controller.prevChapter,
           onNextChapter: controller.nextChapter,
+          onOpenCatalogue: () => _openCatalogue(context),
           onScroll: controller.updateVerticalScrollProgress,
           onScrollEnd: (position, max) => controller.saveVerticalReadHistoryIfNeeded(position: position, max: max),
         ),
@@ -265,7 +560,7 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Widget _buildHorizontal(BuildContext context) {
     final usePaperCurl = controller.readerSettingsState.value.pageTurningAnimation;
-    final horizontalReader = HorizontalReadPage(
+    Widget horizontalReader = HorizontalReadPage(
       controller.text.value,
       controller.images,
       initIndex: controller.initialHorizontalIndex,
@@ -305,6 +600,25 @@ class _ReaderPageState extends State<ReaderPage> {
       },
       onViewImage: (index) => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": controller.images, "index": index}),
     );
+
+    if (context.isDesktop) {
+      return Listener(
+        onPointerSignal: (signal) {
+          if (signal is PointerScrollEvent && signal.scrollDelta.dy.abs() > 10) {
+            final now = DateTime.now();
+            if (now.difference(_lastWheelTurn) > const Duration(milliseconds: 140)) {
+              _lastWheelTurn = now;
+              if (signal.scrollDelta.dy > 0) {
+                controller.nextPage();
+              } else {
+                controller.prevPage();
+              }
+            }
+          }
+        },
+        child: horizontalReader,
+      );
+    }
 
     if (usePaperCurl) {
       return horizontalReader;
@@ -408,6 +722,68 @@ class _ReaderPageState extends State<ReaderPage> {
     });
   }
 
+  Widget _buildCatalogueList(BuildContext context, {required bool isSidePanel}) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return ListView.builder(
+      shrinkWrap: !isSidePanel,
+      physics: isSidePanel ? null : const NeverScrollableScrollPhysics(),
+      itemCount: controller.catalogue.length,
+      itemBuilder: (context, volumeIndex) {
+        final volume = controller.catalogue[volumeIndex];
+
+        return ExpansionTile(
+          initiallyExpanded: isSidePanel && volumeIndex == controller.currentVolumeIndex,
+          shape: const Border(),
+          title: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(volume.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          ),
+          children: volume.chapters.asMap().entries.map((entry) {
+            final chapterIndex = entry.key;
+            final chapter = entry.value;
+            final bool isCurrent = volumeIndex == controller.currentVolumeIndex && chapterIndex == controller.currentChapterIndex;
+
+            return ListTile(
+              selected: isCurrent,
+              selectedTileColor: isSidePanel ? colorScheme.primaryContainer.withValues(alpha: 0.45) : null,
+              title: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (isCurrent) ...[
+                    SizedBox(height: 22, child: Icon(Icons.arrow_circle_right, size: 18, color: colorScheme.primary)),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      chapter.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: isCurrent
+                          ? TextStyle(fontSize: isSidePanel ? 14 : 17, fontWeight: FontWeight.bold, color: colorScheme.primary)
+                          : const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+              contentPadding: EdgeInsets.only(left: isSidePanel ? 28.0 : 50.0, right: 14.0),
+              onTap: () {
+                controller.currentVolumeIndex = volumeIndex;
+                controller.currentChapterIndex = chapterIndex;
+                controller.clearInitLocation();
+                controller.getContent();
+                if (isSidePanel) {
+                  controller.closeDesktopDrawers();
+                } else {
+                  Get.back();
+                }
+              },
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
   void _showCatalogue(BuildContext context) {
     showModalBottomSheet(
       context: context,
@@ -420,57 +796,7 @@ class _ReaderPageState extends State<ReaderPage> {
           builder: (_) => SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: NeverScrollableScrollPhysics(),
-                  itemCount: controller.catalogue.length,
-                  itemBuilder: (context, volumeIndex) {
-                    final volume = controller.catalogue[volumeIndex];
-
-                    return ExpansionTile(
-                      shape: const Border(),
-                      title: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Text(volume.title, style: const TextStyle(fontSize: 15)),
-                      ),
-                      children: volume.chapters.asMap().entries.map((entry) {
-                        final chapterIndex = entry.key;
-                        final chapter = entry.value;
-
-                        return ListTile(
-                          title: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              volumeIndex == controller.currentVolumeIndex && chapterIndex == controller.currentChapterIndex
-                                  ? Row(
-                                      children: [
-                                        SizedBox(height: 22, child: Icon(Icons.arrow_circle_right, color: Theme.of(context).colorScheme.primary)),
-                                        const SizedBox(width: 10),
-                                      ],
-                                    )
-                                  : Container(),
-                              Text(
-                                chapter.title,
-                                style: volumeIndex == controller.currentVolumeIndex && chapterIndex == controller.currentChapterIndex
-                                    ? TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
-                                    : const TextStyle(fontSize: 13),
-                              ),
-                            ],
-                          ),
-                          contentPadding: const EdgeInsets.only(left: 50.0, right: 10.0),
-                          onTap: () {
-                            controller.currentVolumeIndex = volumeIndex;
-                            controller.currentChapterIndex = chapterIndex;
-                            controller.getContent();
-                            Get.back();
-                          },
-                        );
-                      }).toList(),
-                    );
-                  },
-                ),
-              ],
+              children: [_buildCatalogueList(context, isSidePanel: false)],
             ),
           ),
         ),
@@ -507,6 +833,7 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _buildStatusBarContent(BuildContext context) {
+    final isDesktop = context.isDesktop;
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -515,19 +842,37 @@ class _ReaderPageState extends State<ReaderPage> {
           final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
           return Text(controller.currentTimeText.value, style: TextStyle(fontSize: 13, color: textColor));
         }),
-        const SizedBox(width: 8),
-        Obx(() {
-          final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
-          final level = controller.batteryLevel.value;
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconTheme(data: IconThemeData(color: textColor), child: _buildBattery(context, level)),
-              Text("$level%", style: TextStyle(fontSize: 13, color: textColor)),
-            ],
-          );
-        }),
-        const Spacer(),
+        if (controller.showBatteryInStatusBar) ...[
+          const SizedBox(width: 8),
+          Obx(() {
+            final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
+            final level = controller.batteryLevel.value;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconTheme(data: IconThemeData(color: textColor), child: _buildBattery(context, level)),
+                Text("$level%", style: TextStyle(fontSize: 13, color: textColor)),
+              ],
+            );
+          }),
+        ],
+        if (isDesktop) ...[
+          const SizedBox(width: 16),
+          Expanded(
+            child: Obx(() {
+              final textColor = (controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface).withValues(alpha: 0.7);
+              return Text(
+                controller.chapterTitle.value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: textColor),
+              );
+            }),
+          ),
+          const SizedBox(width: 16),
+        ] else
+          const Spacer(),
         Obx(() {
           final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
           final style = TextStyle(fontSize: 13, color: textColor);

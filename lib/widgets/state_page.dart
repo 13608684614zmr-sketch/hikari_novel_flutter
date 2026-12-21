@@ -173,11 +173,14 @@ void showSnackBar({
     ),
   );
 
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+
   // Hide any currently displayed SnackBar
-  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  messenger.hideCurrentSnackBar();
 
   // Show the created SnackBar
-  ScaffoldMessenger.of(context).showSnackBar(snack);
+  messenger.showSnackBar(snack);
 }
 
 bool isSpecificMessage(String msg) => msg.contains(cloudflareChallengeExceptionMessage) || msg.contains(cloudflare403ExceptionMessage);

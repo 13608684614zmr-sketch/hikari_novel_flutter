@@ -32,10 +32,11 @@ class SettingController extends GetxController {
         Get.updateLocale(Locale("zh", "TW"));
       case Language.followSystem:
         {
-          if (Get.deviceLocale! != Locale("zh", "CN") && Get.deviceLocale! != Locale("zh", "CN")) {
-            Get.updateLocale(Locale("zh", "CN"));
+          final device = Get.deviceLocale;
+          if (device == const Locale("zh", "TW") || device == const Locale("zh", "HK")) {
+            Get.updateLocale(const Locale("zh", "TW"));
           } else {
-            Get.updateLocale(Get.deviceLocale!);
+            Get.updateLocale(const Locale("zh", "CN"));
           }
         }
     }

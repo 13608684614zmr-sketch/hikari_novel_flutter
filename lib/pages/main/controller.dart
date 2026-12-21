@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/util.dart';
 import 'package:hikari_novel_flutter/pages/bookshelf/view.dart';
@@ -15,6 +15,11 @@ class MainController extends GetxController {
 
   RxBool showBookshelfBottomActionBar = false.obs;
 
+  /// 桌面分栏模式下左侧主内容占比（支持拖拽分隔线微调）
+  RxDouble leftPaneRatio = 0.56.obs;
+
+  Rx<ThemeMode> themeMode = LocalStorageService.instance.getThemeMode().obs;
+
   @override
   void onInit() {
     super.onInit();
@@ -26,5 +31,20 @@ class MainController extends GetxController {
   void onReady() {
     super.onReady();
     if (LocalStorageService.instance.getIsAutoCheckUpdate()) Util.checkUpdate(false);
+  }
+
+  void updateLeftPaneRatio(double deltaPixels, double availableWidth) {
+    if (availableWidth <= 0) return;
+    final next = (leftPaneRatio.value + deltaPixels / availableWidth).clamp(0.36, 0.72);
+    leftPaneRatio.value = next;
+  }
+
+  void toggleLightDarkTheme(BuildContext context) {
+    final isCurrentlyDark = Theme.of(context).brightness == Brightness.dark;
+    final next = isCurrentlyDark ? ThemeMode.light : ThemeMode.dark;
+    themeMode.value = next;
+    LocalStorageService.instance.setThemeMode(next);
+    Get.changeThemeMode(next);
+    Get.forceAppUpdate();
   }
 }

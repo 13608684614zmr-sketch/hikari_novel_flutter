@@ -16,7 +16,8 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text("about".tr), titleSpacing: 0),
-      body: Column(
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           Padding(
             padding: EdgeInsets.symmetric(vertical: 10),

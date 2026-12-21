@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/pages/bookshelf/controller.dart';
 import 'package:responsive_grid_list/responsive_grid_list.dart';
 
@@ -18,6 +19,8 @@ class BookshelfContentView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = context.isDesktop;
+
     return KeepAliveWrapper(
       child: Stack(
         children: [
@@ -27,11 +30,11 @@ class BookshelfContentView extends StatelessWidget {
               child: Obx(
                 () => controller.bookshelf.value?.list.isNotEmpty == true
                     ? Padding(
-                        padding: const EdgeInsets.all(8),
+                        padding: EdgeInsets.all(isDesktop ? 14 : 8),
                         child: ResponsiveGridList(
-                          minItemWidth: 100,
-                          horizontalGridSpacing: 4,
-                          verticalGridSpacing: 4,
+                          minItemWidth: isDesktop ? 140 : 100,
+                          horizontalGridSpacing: isDesktop ? 10 : 4,
+                          verticalGridSpacing: isDesktop ? 10 : 4,
                           children: controller.bookshelf.value!.list.map((item) {
                             return BookshelfCoverCard(
                               bookshelfNovelInfo: item,

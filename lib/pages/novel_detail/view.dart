@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/constants.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
 import 'package:hikari_novel_flutter/models/reader_direction.dart';
 import 'package:hikari_novel_flutter/pages/novel_detail/controller.dart';
@@ -184,12 +185,15 @@ class _NovelDetailPageState extends State<NovelDetailPage> {
     }
 
     return AppBar(
+      automaticallyImplyLeading: !context.isDesktop,
       systemOverlayStyle: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       backgroundColor: _opacity.value == 0 ? Colors.transparent : Theme.of(context).colorScheme.surface,
       title: Obx(() => AnimatedOpacity(opacity: _opacity.value, duration: const Duration(milliseconds: 200), child: Text(controller.novelDetail.value!.title))),
-      titleSpacing: 0,
+      titleSpacing: context.isDesktop ? 16 : 0,
       actions: [
-        IconButton(onPressed: controller.enterSelectionMode, icon: Icon(Icons.download_outlined), tooltip: "cache".tr),
+        if (context.isDesktop)
+          IconButton(onPressed: controller.getNovelDetail, icon: const Icon(Icons.refresh), tooltip: "refresh".tr),
+        IconButton(onPressed: controller.enterSelectionMode, icon: const Icon(Icons.download_outlined), tooltip: "cache".tr),
         PopupMenuButton<_MenuItem>(
           icon: const Icon(Icons.more_vert),
           onSelected: (value) {

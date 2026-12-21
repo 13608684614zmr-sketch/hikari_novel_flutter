@@ -31,18 +31,25 @@ import 'widgets/paper_curl_pager.dart';
 
 class ReaderController extends GetxController {
   static const MethodChannel _volumeKeyChannel = MethodChannel('hikari/reader_volume_keys');
+  static const MethodChannel _desktopWindowChannel = MethodChannel('hikari/desktop_window');
   final _novelDetailController = Get.find<NovelDetailController>();
 
   late List<CatVolume> catalogue;
   late String aid;
-  late int currentVolumeIndex;
-  late int currentChapterIndex;
+  int currentVolumeIndex = 0;
+  int currentChapterIndex = 0;
 
   String get cid => catalogue[currentVolumeIndex].chapters[currentChapterIndex].cid;
 
   int get currentChapterTotal => catalogue[currentVolumeIndex].chapters.length;
 
   int get currentVolumeTotal => catalogue.length;
+
+  bool get hasPrevChapter => currentVolumeIndex > 0 || currentChapterIndex > 0;
+
+  bool get hasNextChapter => currentVolumeIndex + 1 < currentVolumeTotal || currentChapterIndex + 1 < currentChapterTotal;
+
+  bool get showBatteryInStatusBar => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   final pageController = PageController();
   final paperCurlController = PaperCurlPagerController();
@@ -53,6 +60,11 @@ class ReaderController extends GetxController {
   RxInt batteryLevel = 0.obs;
   Rx<DateTime> currentTime = DateTime.now().obs;
   RxString currentTimeText = _formatClock(DateTime.now()).obs;
+
+  /// 桌面端交互状态（全屏、侧边目录、侧边设置）
+  RxBool isDesktopFullscreen = false.obs;
+  RxBool showCatalogueDrawer = false.obs;
+  RxBool showSettingsDrawer = false.obs;
 
   static String _formatClock(DateTime time) {
     final h = time.hour.toString().padLeft(2, '0');
@@ -68,7 +80,7 @@ class ReaderController extends GetxController {
   RxBool showBar = false.obs;
 
   bool get isDualPage => switch (readerSettingsState.value.dualPageMode) {
-    DualPageMode.auto => Get.context!.shouldAutoUseDualPage(),
+    DualPageMode.auto => Get.context?.shouldAutoUseDualPage() ?? false,
     DualPageMode.enabled => true,
     DualPageMode.disabled => false,
   };
@@ -116,10 +128,21 @@ class ReaderController extends GetxController {
     aid = _novelDetailController.aid;
     catalogue = _novelDetailController.novelDetail.value!.catalogue;
 
-    _battery.batteryLevel.then((l) => batteryLevel.value = l);
-    _batterySubscription = _battery.onBatteryStateChanged.listen((_) async {
-      batteryLevel.value = await _battery.batteryLevel;
-    });
+    if (showBatteryInStatusBar) {
+      () async {
+        try {
+          batteryLevel.value = await _battery.batteryLevel;
+        } catch (_) {}
+      }();
+      _batterySubscription = _battery.onBatteryStateChanged.listen(
+        (_) async {
+          try {
+            batteryLevel.value = await _battery.batteryLevel;
+          } catch (_) {}
+        },
+        onError: (_) {},
+      );
+    }
     _clockTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final now = DateTime.now();
       final formatted = _formatClock(now);
@@ -144,8 +167,11 @@ class ReaderController extends GetxController {
   @override
   void onReady() async {
     super.onReady();
-    if (readerSettingsState.value.wakeLock) WakelockPlus.toggle(enable: true);
+    if (readerSettingsState.value.wakeLock) _safeToggleWakeLock(true);
     _applyReaderSystemUi(readerSettingsState.value.immersionMode);
+    if (!kIsWeb && Platform.isWindows) {
+      _syncDesktopFullscreenState();
+    }
 
     /*
      1) 至于这里的cid为什么不直接使用上面的<get cid>，是因为上面的<get cid>依赖currentVolumeIndex和currentChapterIndex。
@@ -174,10 +200,67 @@ class ReaderController extends GetxController {
     _batterySubscription?.cancel();
     _clockTimer?.cancel();
     TtsService.instance.stop();
-    if (readerSettingsState.value.wakeLock) WakelockPlus.toggle(enable: false);
+    if (readerSettingsState.value.wakeLock) _safeToggleWakeLock(false);
+    if (isDesktopFullscreen.value) {
+      setDesktopFullscreen(false);
+    }
     _applyReaderSystemUi(false);
     _setVolumeKeyHandlingEnabled(false);
     super.onClose();
+  }
+
+  void _safeToggleWakeLock(bool enable) {
+    if (!kIsWeb && Platform.isWindows) return;
+    try {
+      WakelockPlus.toggle(enable: enable);
+    } catch (_) {}
+  }
+
+  Future<void> _syncDesktopFullscreenState() async {
+    try {
+      final value = await _desktopWindowChannel.invokeMethod<bool>('isFullscreen');
+      if (value != null) isDesktopFullscreen.value = value;
+    } catch (_) {}
+  }
+
+  Future<void> toggleDesktopFullscreen() async {
+    if (kIsWeb || !Platform.isWindows) return;
+    try {
+      final value = await _desktopWindowChannel.invokeMethod<bool>('toggleFullscreen');
+      if (value != null) isDesktopFullscreen.value = value;
+    } catch (_) {}
+  }
+
+  Future<void> setDesktopFullscreen(bool enabled) async {
+    if (kIsWeb || !Platform.isWindows) return;
+    try {
+      final value = await _desktopWindowChannel.invokeMethod<bool>('setFullscreen', {'enabled': enabled});
+      isDesktopFullscreen.value = value ?? enabled;
+    } catch (_) {}
+  }
+
+  void toggleCatalogueDrawer() {
+    final next = !showCatalogueDrawer.value;
+    showCatalogueDrawer.value = next;
+    if (next) showSettingsDrawer.value = false;
+  }
+
+  void toggleSettingsDrawer() {
+    final next = !showSettingsDrawer.value;
+    showSettingsDrawer.value = next;
+    if (next) showCatalogueDrawer.value = false;
+  }
+
+  void closeDesktopDrawers() {
+    showCatalogueDrawer.value = false;
+    showSettingsDrawer.value = false;
+  }
+
+  void adjustFontSize(double delta) {
+    final next = (readerSettingsState.value.fontSize + delta).clamp(10.0, 48.0).roundToDouble();
+    if (next != readerSettingsState.value.fontSize) {
+      changeFontSize(next);
+    }
   }
 
   //获取初始页面位置
@@ -291,6 +374,7 @@ class ReaderController extends GetxController {
   }
 
   void nextChapter() {
+    if (pageState.value == PageState.loading) return;
     if (currentVolumeIndex + 1 == currentVolumeTotal && currentChapterIndex + 1 == currentChapterTotal) {
       Get.dialog(
         AlertDialog(
@@ -314,6 +398,7 @@ class ReaderController extends GetxController {
   }
 
   void prevChapter() {
+    if (pageState.value == PageState.loading) return;
     if (currentVolumeIndex - 1 == -1 && currentChapterIndex - 1 == -1) {
       Get.dialog(
         AlertDialog(
@@ -421,7 +506,7 @@ class ReaderController extends GetxController {
 
   void changeReaderWakeLock(bool enabled) {
     readerSettingsState.value = readerSettingsState.value.copyWith(wakeLock: enabled);
-    WakelockPlus.toggle(enable: enabled);
+    _safeToggleWakeLock(enabled);
     LocalStorageService.instance.setReaderWakeLock(enabled);
   }
 
@@ -540,8 +625,13 @@ class ReaderController extends GetxController {
     LocalStorageService.instance.setReaderBottomStatusBarHorizontalSpacing(value);
   }
 
+  void changeReaderMaxContentWidth(double value) {
+    readerSettingsState.value = readerSettingsState.value.copyWith(maxContentWidth: value);
+    LocalStorageService.instance.setReaderMaxContentWidth(value);
+  }
+
   void getTextColor() {
-    if (Get.context!.isDarkMode) {
+    if (Get.context?.isDarkMode ?? false) {
       currentTextColor.value = LocalStorageService.instance.getReaderNightTextColor();
     } else {
       currentTextColor.value = LocalStorageService.instance.getReaderDayTextColor();
@@ -549,7 +639,7 @@ class ReaderController extends GetxController {
   }
 
   void getBgColor() {
-    if (Get.context!.isDarkMode) {
+    if (Get.context?.isDarkMode ?? false) {
       currentBgColor.value = LocalStorageService.instance.getReaderNightBgColor();
     } else {
       currentBgColor.value = LocalStorageService.instance.getReaderDayBgColor();
@@ -635,7 +725,7 @@ class ReaderController extends GetxController {
   }
 
   void getBgImage() {
-    if (Get.context!.isDarkMode) {
+    if (Get.context?.isDarkMode ?? false) {
       currentBgImagePath.value = LocalStorageService.instance.getReaderNightBgImage();
     } else {
       currentBgImagePath.value = LocalStorageService.instance.getReaderDayBgImage();
@@ -758,6 +848,7 @@ class ReaderSettingsState {
   final int readerParaIndent;
   final int readerParaSpacing;
   final int readerBottomStatusBarHorizontalSpacing;
+  final double maxContentWidth;
 
   ReaderSettingsState({
     required this.direction,
@@ -788,6 +879,7 @@ class ReaderSettingsState {
     required this.readerParaIndent,
     required this.readerParaSpacing,
     required this.readerBottomStatusBarHorizontalSpacing,
+    required this.maxContentWidth,
   });
 
   ReaderSettingsState copyWith({
@@ -819,6 +911,7 @@ class ReaderSettingsState {
     int? readerParaIndent,
     int? readerParaSpacing,
     int? readerBottomStatusBarHorizontalSpacing,
+    double? maxContentWidth,
   }) => ReaderSettingsState(
     direction: direction ?? this.direction,
     pageTurningAnimation: pageTurningAnimation ?? this.pageTurningAnimation,
@@ -848,6 +941,7 @@ class ReaderSettingsState {
     readerParaIndent: readerParaIndent ?? this.readerParaIndent,
     readerParaSpacing: readerParaSpacing ?? this.readerParaSpacing,
     readerBottomStatusBarHorizontalSpacing: readerBottomStatusBarHorizontalSpacing ?? this.readerBottomStatusBarHorizontalSpacing,
+    maxContentWidth: maxContentWidth ?? this.maxContentWidth,
   );
 
   ReaderSettingsState.init()
@@ -878,5 +972,6 @@ class ReaderSettingsState {
       readerNightBgColor = LocalStorageService.instance.getReaderNightBgColor(),
       readerParaIndent = LocalStorageService.instance.getReaderParaIndent(),
       readerParaSpacing = LocalStorageService.instance.getReaderParaSpacing(),
-      readerBottomStatusBarHorizontalSpacing = LocalStorageService.instance.getReaderBottomStatusBarHorizontalSpacing();
+      readerBottomStatusBarHorizontalSpacing = LocalStorageService.instance.getReaderBottomStatusBarHorizontalSpacing(),
+      maxContentWidth = LocalStorageService.instance.getReaderMaxContentWidth();
 }

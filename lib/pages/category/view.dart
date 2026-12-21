@@ -1,6 +1,7 @@
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
 import 'package:hikari_novel_flutter/pages/category/controller.dart';
 import 'package:responsive_grid_list/responsive_grid_list.dart';
@@ -14,33 +15,61 @@ class CategoryView extends StatelessWidget {
 
   final controller = Get.put(CategoryController());
 
+  void _showAnchoredMenu(BuildContext anchorContext, List<PopupMenuEntry> items) {
+    final RenderBox? button = anchorContext.findRenderObject() as RenderBox?;
+    final RenderBox? overlay = Navigator.of(anchorContext).overlay?.context.findRenderObject() as RenderBox?;
+    if (button == null || overlay == null) {
+      showMenu(context: anchorContext, position: RelativeRect.fill, items: items);
+      return;
+    }
+    final Offset topLeft = button.localToGlobal(Offset(0, button.size.height + 4), ancestor: overlay);
+    final Offset bottomRight = button.localToGlobal(button.size.bottomRight(const Offset(0, 4)), ancestor: overlay);
+    showMenu(
+      context: anchorContext,
+      constraints: const BoxConstraints(maxHeight: 420),
+      position: RelativeRect.fromRect(Rect.fromPoints(topLeft, bottomRight), Offset.zero & overlay.size),
+      items: items,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDesktop = context.isDesktop;
+
     return KeepAliveWrapper(
       child: Column(
         children: [
-          SizedBox(height: 4),
+          const SizedBox(height: 6),
           Row(
             children: [
-              SizedBox(width: 14),
-              ActionChip(
-                label: Row(children: [Obx(() => Text(controller.category.value)), Icon(Icons.arrow_drop_down_outlined)]),
-                onPressed: () {
-                  showMenu(context: context, position: RelativeRect.fill, items: _getTagList());
-                },
-                padding: EdgeInsets.zero,
+              const SizedBox(width: 14),
+              Builder(
+                builder: (chipCtx) => ActionChip(
+                  label: Row(children: [Obx(() => Text(controller.category.value)), const Icon(Icons.arrow_drop_down_outlined)]),
+                  onPressed: () => _showAnchoredMenu(chipCtx, _getTagList()),
+                  padding: EdgeInsets.zero,
+                ),
               ),
-              SizedBox(width: 10),
-              ActionChip(
-                label: Row(children: [Obx(() => Text(controller.sortText.value)), Icon(Icons.arrow_drop_down_outlined)]),
-                onPressed: () {
-                  showMenu(context: context, position: RelativeRect.fill, items: _getSortList());
-                },
-                padding: EdgeInsets.zero,
+              const SizedBox(width: 10),
+              Builder(
+                builder: (chipCtx) => ActionChip(
+                  label: Row(children: [Obx(() => Text(controller.sortText.value)), const Icon(Icons.arrow_drop_down_outlined)]),
+                  onPressed: () => _showAnchoredMenu(chipCtx, _getSortList()),
+                  padding: EdgeInsets.zero,
+                ),
               ),
+              if (isDesktop) ...[
+                const Spacer(),
+                IconButton(
+                  tooltip: "refresh".tr,
+                  onPressed: () => controller.getPage(false),
+                  icon: const Icon(Icons.refresh, size: 20),
+                ),
+                const SizedBox(width: 8),
+              ],
             ],
           ),
-          SizedBox(height: 4),
+          const SizedBox(height: 6),
           Expanded(
             child: Stack(
               children: [
@@ -48,15 +77,15 @@ class CategoryView extends StatelessWidget {
                   () => Offstage(
                     offstage: controller.pageState.value != PageState.success,
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(8, 0, 8, 0),
+                      padding: EdgeInsets.fromLTRB(isDesktop ? 14 : 8, 0, isDesktop ? 14 : 8, 0),
                       child: EasyRefresh(
                         controller: controller.easyRefreshController,
                         onRefresh: () => controller.getPage(false),
                         onLoad: () => controller.getPage(true),
                         child: ResponsiveGridList(
-                          minItemWidth: 100,
-                          horizontalGridSpacing: 4,
-                          verticalGridSpacing: 4,
+                          minItemWidth: isDesktop ? 140 : 100,
+                          horizontalGridSpacing: isDesktop ? 10 : 4,
+                          verticalGridSpacing: isDesktop ? 10 : 4,
                           children: controller.data.map((item) {
                             return NovelCoverCard(novelCover: item);
                           }).toList(),

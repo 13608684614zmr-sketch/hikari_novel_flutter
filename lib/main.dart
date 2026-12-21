@@ -1,6 +1,7 @@
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/app_translations.dart';
 import 'package:hikari_novel_flutter/common/constants.dart';
+import 'package:hikari_novel_flutter/common/log.dart';
 import 'package:hikari_novel_flutter/common/util.dart';
 import 'package:hikari_novel_flutter/service/api_service.dart';
 import 'package:hikari_novel_flutter/service/chapter_downloader_service.dart';
@@ -30,6 +32,15 @@ void main() async {
   WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
+  FlutterError.onError = (FlutterErrorDetails details) {
+    Log.e("FlutterError: ${details.exceptionAsString()}\n${details.stack}");
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    Log.e("Unhandled platform error: $error\n$stack");
+    return true;
+  };
+
   await Get.put(LocalStorageService()).init();
 
   if (_isWindows) {
@@ -41,7 +52,9 @@ void main() async {
           settings: WebViewEnvironmentSettings(userDataFolder: "${supportDir.path}\\webview2"),
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      Log.e("WebViewEnvironment init failed: $e");
+    }
   } else if (_isAndroid) {
     await InAppWebViewController.setWebContentsDebuggingEnabled(kDebugMode);
   }
@@ -50,7 +63,11 @@ void main() async {
   Get.put(ApiService());
   Get.put(ChapterDownloaderService());
   Get.put(DBService()).init();
-  await Get.put(TtsService()).init();
+  try {
+    await Get.put(TtsService()).init();
+  } catch (e) {
+    Log.e("TtsService init failed: $e");
+  }
 
   _init();
   await Jiffy.setLocale(Util.getCurrentLocale().toString());
@@ -125,6 +142,20 @@ class OtherApp extends StatelessWidget {
   }
 }
 
+class _AppScrollBehavior extends MaterialScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.unknown,
+  };
+}
+
 class BuildMainApp extends StatelessWidget {
   const BuildMainApp({super.key, required this.lightColorScheme, required this.darkColorScheme, required this.currentThemeValue});
 
@@ -132,31 +163,46 @@ class BuildMainApp extends StatelessWidget {
   final ColorScheme darkColorScheme;
   final ThemeMode currentThemeValue;
 
+  SnackBarThemeData _buildSnackBarTheme(ColorScheme scheme) {
+    return SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      actionTextColor: scheme.primary,
+      backgroundColor: scheme.onSurface,
+      closeIconColor: scheme.surface,
+      contentTextStyle: TextStyle(color: scheme.surface),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      showCloseIcon: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final SnackBarThemeData snackBarTheme = SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      actionTextColor: lightColorScheme.primary,
-      backgroundColor: lightColorScheme.onSurface,
-      closeIconColor: lightColorScheme.surface,
-      contentTextStyle: TextStyle(color: lightColorScheme.surface),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-      showCloseIcon: true,
+    final String? desktopFont = _isWindows ? "Microsoft YaHei" : null;
+    const pageTransitions = PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: ZoomPageTransitionsBuilder(allowEnterRouteSnapshotting: false),
+      },
     );
 
     return GetMaterialApp(
       title: kAppName,
+      scrollBehavior: const _AppScrollBehavior(),
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: lightColorScheme,
-        snackBarTheme: snackBarTheme,
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: <TargetPlatform, PageTransitionsBuilder>{TargetPlatform.android: ZoomPageTransitionsBuilder(allowEnterRouteSnapshotting: false)},
-        ),
-        //页面切换动画
-        fontFamily: _isWindows ? "Microsoft YaHei" : null,
+        snackBarTheme: _buildSnackBarTheme(lightColorScheme),
+        pageTransitionsTheme: pageTransitions,
+        visualDensity: VisualDensity.adaptivePlatformDensity,
+        fontFamily: desktopFont,
       ),
-      darkTheme: ThemeData(useMaterial3: true, colorScheme: darkColorScheme),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        colorScheme: darkColorScheme,
+        snackBarTheme: _buildSnackBarTheme(darkColorScheme),
+        pageTransitionsTheme: pageTransitions,
+        visualDensity: VisualDensity.adaptivePlatformDensity,
+        fontFamily: desktopFont,
+      ),
       themeMode: currentThemeValue,
       translations: AppTranslations(),
       locale: Util.getCurrentLocale(),

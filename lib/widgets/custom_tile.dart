@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hikari_novel_flutter/common/constants.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 
 class NormalTile extends StatelessWidget {
   final String title;
@@ -117,6 +118,46 @@ Future<T?> showRadioListSheet<T>(
   Widget Function(BuildContext, int)? subtitleBuilder,
   bool toggleable = false,
 }) {
+  if (kIsDesktopPlatform) {
+    return showDialog<T>(
+      context: context,
+      builder: (dialogContext) {
+        final titleMedium = TextTheme.of(dialogContext).titleMedium!;
+        return AlertDialog(
+          title: Text(title),
+          contentPadding: const EdgeInsets.only(top: 12, bottom: 12),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 320, maxWidth: 420, maxHeight: 480),
+            child: SingleChildScrollView(
+              child: RadioGroup<T>(
+                onChanged: (v) => Navigator.of(dialogContext).pop(v ?? value),
+                groupValue: value,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(values.length, (index) {
+                    final item = values[index];
+                    return RadioListTile<T>(
+                      toggleable: toggleable,
+                      value: item.$1,
+                      title: Text(item.$2, style: titleMedium),
+                      subtitle: subtitleBuilder?.call(dialogContext, index),
+                    );
+                  }),
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text("关闭"),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -155,6 +196,41 @@ Future<T?> showNormalListSheet<T>(
   required List<(T, String)> values,
   Widget Function(BuildContext, int)? subtitleBuilder,
 }) {
+  if (kIsDesktopPlatform) {
+    return showDialog<T>(
+      context: context,
+      builder: (dialogContext) {
+        final titleMedium = TextTheme.of(dialogContext).titleMedium!;
+        return AlertDialog(
+          title: Text(title),
+          contentPadding: const EdgeInsets.only(top: 12, bottom: 12),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 320, maxWidth: 420, maxHeight: 480),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(values.length, (index) {
+                  final item = values[index];
+                  return ListTile(
+                    title: Text(item.$2, style: titleMedium),
+                    subtitle: subtitleBuilder?.call(dialogContext, index),
+                    onTap: () => Navigator.of(dialogContext).pop(item.$1),
+                  );
+                }),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text("关闭"),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,

@@ -47,10 +47,38 @@ class TtsService extends GetxService {
 
   static const List<String> _preferredLocales = <String>['zh-CN', 'zh-TW', 'zh-HK', 'en-US'];
 
+  bool _nativeInitialized = false;
+  bool get _isWindows => Platform.isWindows;
+
   Future<void> init() async {
+    enabled.value = LocalStorageService.instance.getReaderTtsEnabled();
+    engine.value = LocalStorageService.instance.getReaderTtsEngine();
+    voice.value = LocalStorageService.instance.getReaderTtsVoice();
+    rate.value = LocalStorageService.instance.getReaderTtsRate();
+    pitch.value = LocalStorageService.instance.getReaderTtsPitch();
+    volume.value = LocalStorageService.instance.getReaderTtsVolume();
+
+    // Windows 端延迟初始化底层 WinRT/SAPI TTS，避免启动时抢占音频对象以及未播放时触发插件空指针崩溃
+    if (_isWindows && !enabled.value) {
+      return;
+    }
+    await _ensureNativeInitialized();
+  }
+
+  Future<void> _ensureNativeInitialized() async {
+    if (_nativeInitialized) return;
+    _nativeInitialized = true;
+
     try {
-      await _tts.awaitSpeakCompletion(true);
-    } catch (_) {}
+      // flutter_tts 4.2.5 Windows 插件在 awaitSpeakCompletion=true 时调用 stop() 会解引用空指针 speakResult 导致 0xc0000005 闪退
+      if (!_isWindows) {
+        await _tts.awaitSpeakCompletion(true);
+      } else {
+        await _tts.awaitSpeakCompletion(false);
+      }
+    } catch (e) {
+      Log.d("[TtsService] awaitSpeakCompletion failed: $e");
+    }
 
     _tts.setStartHandler(() {
       isPlaying.value = true;
@@ -90,19 +118,15 @@ class TtsService extends GetxService {
       _endSession();
     });
 
-    enabled.value = LocalStorageService.instance.getReaderTtsEnabled();
-    engine.value = LocalStorageService.instance.getReaderTtsEngine();
-    voice.value = LocalStorageService.instance.getReaderTtsVoice();
-    rate.value = LocalStorageService.instance.getReaderTtsRate();
-    pitch.value = LocalStorageService.instance.getReaderTtsPitch();
-    volume.value = LocalStorageService.instance.getReaderTtsVolume();
-
-    await _tts.setSpeechRate(rate.value);
-    await _tts.setPitch(pitch.value);
-    await _tts.setVolume(volume.value);
+    try {
+      await _tts.setSpeechRate(rate.value);
+      await _tts.setPitch(pitch.value);
+      await _tts.setVolume(volume.value);
+    } catch (e) {
+      Log.d("[TtsService] apply basic params failed: $e");
+    }
 
     await _applyBestLanguage();
-
     await refreshEngines();
 
     final savedEngine = engine.value;
@@ -149,6 +173,7 @@ class TtsService extends GetxService {
   }
 
   Future<void> refreshVoices() async {
+    await _ensureNativeInitialized();
     try {
       final result = await _tts.getVoices;
       final list = <Map<String, String>>[];
@@ -174,12 +199,17 @@ class TtsService extends GetxService {
   Future<void> setEnabled(bool v) async {
     enabled.value = v;
     LocalStorageService.instance.setReaderTtsEnabled(v);
-    if (!v) await stop();
+    if (v) {
+      await _ensureNativeInitialized();
+    } else {
+      await stop();
+    }
   }
 
   Future<void> applyEngine(String? e) async {
     engine.value = e;
     LocalStorageService.instance.setReaderTtsEngine(e);
+    if (!_nativeInitialized) return;
     if (Platform.isAndroid && e != null && e.isNotEmpty) {
       try {
         await _tts.setEngine(e);
@@ -194,6 +224,7 @@ class TtsService extends GetxService {
     voice.value = v;
     LocalStorageService.instance.setReaderTtsVoice(v);
     if (v == null) return;
+    await _ensureNativeInitialized();
     try {
       await _tts.setVoice(v);
     } catch (err) {
@@ -204,19 +235,28 @@ class TtsService extends GetxService {
   Future<void> setRate(double v) async {
     rate.value = v;
     LocalStorageService.instance.setReaderTtsRate(v);
-    await _tts.setSpeechRate(v);
+    if (!_nativeInitialized) return;
+    try {
+      await _tts.setSpeechRate(v);
+    } catch (_) {}
   }
 
   Future<void> setPitch(double v) async {
     pitch.value = v;
     LocalStorageService.instance.setReaderTtsPitch(v);
-    await _tts.setPitch(v);
+    if (!_nativeInitialized) return;
+    try {
+      await _tts.setPitch(v);
+    } catch (_) {}
   }
 
   Future<void> setVolume(double v) async {
     volume.value = v;
     LocalStorageService.instance.setReaderTtsVolume(v);
-    await _tts.setVolume(v);
+    if (!_nativeInitialized) return;
+    try {
+      await _tts.setVolume(v);
+    } catch (_) {}
   }
 
   Future<void> refreshSettings({bool restartIfPlaying = true}) async {
@@ -359,11 +399,14 @@ class TtsService extends GetxService {
   }
 
   Future<void> stop() async {
+    final bool hasActivePlayback = isPlaying.value || isPaused.value || isSessionActive.value;
     _stopRequested = true;
     _pauseRequested = false;
-    try {
-      await _tts.stop();
-    } catch (_) {}
+    if (_nativeInitialized && hasActivePlayback) {
+      try {
+        await _tts.stop();
+      } catch (_) {}
+    }
     _endSession();
   }
 
@@ -385,6 +428,7 @@ class TtsService extends GetxService {
   }
 
   Future<void> _prepareForSpeak() async {
+    await _ensureNativeInitialized();
     try {
       await _tts.setSpeechRate(rate.value);
       await _tts.setPitch(pitch.value);
@@ -435,7 +479,10 @@ class TtsService extends GetxService {
       if (isSessionActive.value) {
         _endSession();
       }
-      showSnackBar(message: "listen_to_books_failed_tip".tr, context: Get.context!);
+      final ctx = Get.context;
+      if (ctx != null) {
+        showSnackBar(message: "listen_to_books_failed_tip".tr, context: ctx);
+      }
     }
   }
 

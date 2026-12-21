@@ -117,7 +117,22 @@ class ReaderSettingPage extends StatelessWidget {
         ),
         Obx(
           () => Offstage(
-            offstage: controller.readerSettingsState.value.direction == ReaderDirection.upToDown,
+            offstage: !kIsDesktopPlatform || controller.readerSettingsState.value.direction != ReaderDirection.upToDown,
+            child: SliderTile(
+              title: "${"reader_max_width".tr} (≥1380=${"reader_max_width_full".tr})",
+              leading: const Icon(Icons.view_column_outlined),
+              min: 560,
+              max: 1400,
+              divisions: 42,
+              decimalPlaces: 0,
+              initValue: controller.readerSettingsState.value.maxContentWidth.clamp(560.0, 1400.0),
+              onChangeEnd: (value) => controller.changeReaderMaxContentWidth(value),
+            ),
+          ),
+        ),
+        Obx(
+          () => Offstage(
+            offstage: !Platform.isAndroid || controller.readerSettingsState.value.direction == ReaderDirection.upToDown,
             child: SwitchTile(
               title: "volume_key_page_turning".tr,
               leading: const Icon(Icons.volume_up_outlined),
@@ -126,12 +141,15 @@ class ReaderSettingPage extends StatelessWidget {
             ),
           ),
         ),
-        Obx(
-          () => SwitchTile(
-            title: "screen_stays_on".tr,
-            leading: const Icon(Icons.lightbulb_outlined),
-            onChanged: (enabled) => controller.changeReaderWakeLock(enabled),
-            value: controller.readerSettingsState.value.wakeLock,
+        Offstage(
+          offstage: kIsDesktopPlatform,
+          child: Obx(
+            () => SwitchTile(
+              title: "screen_stays_on".tr,
+              leading: const Icon(Icons.lightbulb_outlined),
+              onChanged: (enabled) => controller.changeReaderWakeLock(enabled),
+              value: controller.readerSettingsState.value.wakeLock,
+            ),
           ),
         ),
         Offstage(
@@ -321,40 +339,46 @@ class ReaderSettingPage extends StatelessWidget {
             value: tts.enabled.value,
           ),
         ),
-        NormalTile(
-          title: "open_tts_system_setting".tr,
-          leading: const Icon(Icons.settings_applications_outlined),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: tts.openAndroidTtsSettings,
+        Offstage(
+          offstage: !Platform.isAndroid,
+          child: NormalTile(
+            title: "open_tts_system_setting".tr,
+            leading: const Icon(Icons.settings_applications_outlined),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: tts.openAndroidTtsSettings,
+          ),
         ),
         Obx(
           () => Offstage(
             offstage: !tts.enabled.value,
             child: Column(
               children: [
-                Obx(
-                  () => NormalTile(
-                    title: "tts_engine".tr,
-                    subtitle: tts.engine.value == null
-                        ? (Platform.isAndroid ? "auto".tr : "unsupportable_os_tip".tr)
-                        : tts.displayEngineName(tts.engine.value!),
-                    leading: const Icon(Icons.settings_outlined),
-                    trailing: const Icon(Icons.keyboard_arrow_down),
-                    onTap: () async {
-                      await tts.refreshEngines();
-                      showNormalListSheet(
-                        Get.context!,
-                        values: [(null, "auto".tr), ...tts.engines.map((value) => (value, tts.displayEngineName(value)))],
-                        title: "tts_engine".tr,
-                      ).then((value) async {
-                        if (value == null) {
-                          tts.applyEngine(null);
-                        } else {
-                          await tts.applyEngine(value);
-                          await tts.refreshVoices();
-                        }
-                      });
-                    },
+                Offstage(
+                  offstage: !Platform.isAndroid,
+                  child: Obx(
+                    () => NormalTile(
+                      title: "tts_engine".tr,
+                      subtitle: tts.engine.value == null
+                          ? (Platform.isAndroid ? "auto".tr : "unsupportable_os_tip".tr)
+                          : tts.displayEngineName(tts.engine.value!),
+                      leading: const Icon(Icons.settings_outlined),
+                      trailing: const Icon(Icons.keyboard_arrow_down),
+                      onTap: () async {
+                        await tts.refreshEngines();
+                        showNormalListSheet(
+                          Get.context!,
+                          values: [(null, "auto".tr), ...tts.engines.map((value) => (value, tts.displayEngineName(value)))],
+                          title: "tts_engine".tr,
+                        ).then((value) async {
+                          if (value == null) {
+                            tts.applyEngine(null);
+                          } else {
+                            await tts.applyEngine(value);
+                            await tts.refreshVoices();
+                          }
+                        });
+                      },
+                    ),
                   ),
                 ),
                 Obx(

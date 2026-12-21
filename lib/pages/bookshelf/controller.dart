@@ -34,12 +34,12 @@ class BookshelfController extends GetxController with GetTickerProviderStateMixi
   Future<String> refreshBookshelf() async {
     await DBService.instance.deleteAllBookshelf();
 
-    final futures = Iterable.generate(6, (index) async {
-      final result = await _insertAll(index);
-      if (!result) return "update_failed".tr;
-    });
-    await Future.wait(futures);
-    return "update_successfully".tr;
+    bool allSucceeded = true;
+    for (int index = 0; index < 6; index++) {
+      final ok = await _insertAll(index);
+      if (!ok) allSucceeded = false;
+    }
+    return allSucceeded ? "update_successfully".tr : "update_failed".tr;
   }
 
   Future<bool> _insertAll(int index) async {
@@ -100,15 +100,17 @@ class BookshelfContentController extends GetxController {
   }
 
   void toggleCoverSelection(String aid) {
-    final selected = bookshelf.value!.list.firstWhere((v) => v.aid == aid).isSelected.value;
-    bookshelf.value!.list.firstWhere((v) => v.aid == aid).isSelected.value = !selected;
+    final item = bookshelf.value?.list.firstWhereOrNull((v) => v.aid == aid);
+    if (item != null) {
+      item.isSelected.value = !item.isSelected.value;
+    }
   }
 
   Future removeNovelFromList() => ApiService.instance.removeNovelFromList(list: getSelectedNovel(), classId: int.parse(classId));
 
   Future moveNovelToOther(int newClassId) => ApiService.instance.moveNovelToOther(list: getSelectedNovel(), classId: int.parse(classId), newClassId: newClassId);
 
-  List<String> getSelectedNovel() => bookshelf.value!.list.where((v) => v.isSelected.value == true).map((i) => i.bid).toList();
+  List<String> getSelectedNovel() => bookshelf.value?.list.where((v) => v.isSelected.value == true).map((i) => i.bid).toList() ?? [];
 
   void exitSelectionMode() {
     _bookshelfController.isSelectionMode.value = false;
@@ -122,13 +124,17 @@ class BookshelfContentController extends GetxController {
   }
 
   void deselect() {
-    for (final v in bookshelf.value!.list) {
+    final list = bookshelf.value?.list;
+    if (list == null) return;
+    for (final v in list) {
       v.isSelected.value = false;
     }
   }
 
   void selectAll() {
-    for (final v in bookshelf.value!.list) {
+    final list = bookshelf.value?.list;
+    if (list == null) return;
+    for (final v in list) {
       v.isSelected.value = true;
     }
   }

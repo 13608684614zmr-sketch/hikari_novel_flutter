@@ -20,7 +20,8 @@ class SettingPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text("setting".tr), titleSpacing: 0),
-      body: Column(
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           Obx(() {
             final sub = switch (controller.language.value) {

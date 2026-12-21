@@ -83,15 +83,30 @@ class BookshelfPage extends StatelessWidget {
       ),
       titleSpacing: 0,
       actions: [
+        if (context.isDesktop)
+          IconButton(
+            tooltip: "batch_manage".tr,
+            onPressed: () {
+              if (currentTabController.bookshelf.value?.list.isNotEmpty == true) {
+                currentTabController.enterSelectionMode();
+              }
+            },
+            icon: const Icon(Icons.checklist),
+          ),
         IconButton(
+          tooltip: "refresh".tr,
           onPressed: () async {
-            showSnackBar(message: "refresh_bookshelf_tip".tr, context: Get.context!);
+            showSnackBar(message: "refresh_bookshelf_tip".tr, context: context);
             final string = await controller.refreshBookshelf();
-            showSnackBar(message: string, context: Get.context!);
+            if (context.mounted) showSnackBar(message: string, context: context);
           },
           icon: const Icon(Icons.sync),
         ),
-        IconButton(onPressed: () => controller.pageState.value = PageState.bookshelfSearch, icon: const Icon(Icons.search)),
+        IconButton(
+          tooltip: "search".tr,
+          onPressed: () => controller.pageState.value = PageState.bookshelfSearch,
+          icon: const Icon(Icons.search),
+        ),
       ],
     );
   }

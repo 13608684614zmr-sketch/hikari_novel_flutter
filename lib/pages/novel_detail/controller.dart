@@ -47,7 +47,11 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
   final bookshelfController = Get.find<BookshelfController>();
   final cacheQueueController = Get.findOrPut(() => CacheQueueController());
 
-  late final Directory _supportDir;
+  Directory? _supportDir;
+
+  Future<Directory> _ensureSupportDir() async {
+    return _supportDir ??= await getApplicationSupportDirectory();
+  }
 
   @override
   void onInit() {
@@ -59,7 +63,7 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
   @override
   void onReady() async {
     super.onReady();
-    _supportDir = await getApplicationSupportDirectory();
+    await _ensureSupportDir();
     getNovelDetail();
   }
 
@@ -206,7 +210,8 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
   }
 
   void checkIsChapterCached(String cid) async {
-    if (await File("${_supportDir.path}/cached_chapter/${aid}_$cid.txt").exists()) {
+    final dir = await _ensureSupportDir();
+    if (await File("${dir.path}/cached_chapter/${aid}_$cid.txt").exists()) {
       cachedChapter.add(cid);
     } else {
       cachedChapter.remove(cid);
@@ -301,20 +306,28 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
   void removeFromBookshelf() async {
     if (_isRemoving) return;
     _isRemoving = true;
-    final bs = await DBService.instance.getAllBookshelf();
-    final delId = bs.firstWhere((i) => i.aid == aid).bid;
-    final result = await ApiService.instance.removeNovel(delid: delId);
-    switch (result) {
-      case Success():
-        {
-          isInBookshelf.value = false;
-        }
-      case Error():
-        {
-          showErrorDialog(result.error.toString(), [TextButton(onPressed: Get.back, child: Text("confirm".tr))]);
-        }
+    try {
+      final bs = await DBService.instance.getAllBookshelf();
+      final matched = bs.firstWhereOrNull((i) => i.aid == aid);
+      if (matched == null) {
+        isInBookshelf.value = false;
+        return;
+      }
+      final result = await ApiService.instance.removeNovel(delid: matched.bid);
+      switch (result) {
+        case Success():
+          {
+            await bookshelfController.refreshDefaultBookshelf();
+            isInBookshelf.value = false;
+          }
+        case Error():
+          {
+            showErrorDialog(result.error.toString(), [TextButton(onPressed: Get.back, child: Text("confirm".tr))]);
+          }
+      }
+    } finally {
+      _isRemoving = false;
     }
-    _isRemoving = false;
   }
 
   void recommendThisNovel() async {
@@ -323,13 +336,23 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
       Success() => Parser.novelVote(result.data),
       Error() => result.error.toString(),
     };
-    showSnackBar(message: string, context: Get.context!);
+    final ctx = Get.context;
+    if (ctx != null) showSnackBar(message: string, context: ctx);
   }
 
   Future<void> openWithBrowser() async {
     if (!await launchUrl(Uri.parse("${ApiService.instance.wenku8Node.node}/book/$aid.htm"))) {
-      showSnackBar(message: "unable_to_open_external_browser".tr, context: Get.context!);
+      final ctx = Get.context;
+      if (ctx != null) showSnackBar(message: "unable_to_open_external_browser".tr, context: ctx);
     }
+  }
+
+  bool _resolveIsDualPage() {
+    return switch (LocalStorageService.instance.getReaderDualPageMode()) {
+      DualPageMode.auto => Get.context?.shouldAutoUseDualPage() ?? false,
+      DualPageMode.enabled => true,
+      DualPageMode.disabled => false,
+    };
   }
 
   ///检测阅读记录是否适用于当前设置（是否双页，阅读方向）
@@ -337,11 +360,7 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
     if (data == null) {
       return false;
     } else {
-      bool isDualPage = switch (LocalStorageService.instance.getReaderDualPageMode()) {
-        DualPageMode.auto => Get.context!.shouldAutoUseDualPage(),
-        DualPageMode.enabled => true,
-        DualPageMode.disabled => false,
-      };
+      final isDualPage = _resolveIsDualPage();
       bool isSameReaderMode = switch (LocalStorageService.instance.getReaderDirection()) {
         ReaderDirection.leftToRight => data.readerMode == kPageReadMode,
         ReaderDirection.rightToLeft => data.readerMode == kPageReadMode,
@@ -356,11 +375,7 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
       return "unread".tr;
     }
 
-    bool isDualPage = switch (LocalStorageService.instance.getReaderDualPageMode()) {
-      DualPageMode.auto => Get.context!.shouldAutoUseDualPage(),
-      DualPageMode.enabled => true,
-      DualPageMode.disabled => false,
-    };
+    final isDualPage = _resolveIsDualPage();
 
     final currDirection = LocalStorageService.instance.getReaderDirection();
     if (result.isDualPage == isDualPage) {
@@ -380,11 +395,7 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
       return "unread".tr;
     }
 
-    bool isDualPage = switch (LocalStorageService.instance.getReaderDualPageMode()) {
-      DualPageMode.auto => Get.context!.shouldAutoUseDualPage(),
-      DualPageMode.enabled => true,
-      DualPageMode.disabled => false,
-    };
+    final isDualPage = _resolveIsDualPage();
     final currDirection = LocalStorageService.instance.getReaderDirection();
     for (ReadHistoryEntityData d in list) {
       if (d.isDualPage == isDualPage) {
@@ -419,11 +430,7 @@ class NovelDetailController extends GetxController with GetSingleTickerProviderS
   Future<void> markAsRead() async {
     // 1为滚动模式，2为翻页模式，翻页模式的左右方向不影响阅读记录的使用
     final readerMode = LocalStorageService.instance.getReaderDirection() == ReaderDirection.upToDown ? kScrollReadMode : kPageReadMode;
-    bool isDualPage = switch (LocalStorageService.instance.getReaderDualPageMode()) {
-      DualPageMode.auto => Get.context!.shouldAutoUseDualPage(),
-      DualPageMode.enabled => true,
-      DualPageMode.disabled => false,
-    };
+    final isDualPage = _resolveIsDualPage();
 
     for (var chapter in getSelectedChapters()) {
       final data = await DBService.instance.getReadHistoryByCid(chapter.cid);

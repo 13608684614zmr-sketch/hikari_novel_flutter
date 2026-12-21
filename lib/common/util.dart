@@ -40,14 +40,35 @@ class Util {
     if (response is Success) {
       final data = response.data;
       if (data is! Map || data["tag_name"] == null) return;
-      final remoteStr = data["tag_name"].toString(); // e.g. "1.2.3-beta.2+2"
+      final remoteStr = data["tag_name"].toString().trim(); // e.g. "v0.5.0-beta.1-build16" or "1.2.3-beta.2+2"
 
       final info = await PackageInfo.fromPlatform();
-      final localVer = info.version; // e.g. "1.2.0-beta.2"
+      final localVer = info.version.trim(); // e.g. "0.5.0-beta.1"
+      final localBuild = info.buildNumber.trim();
 
-      final plusIdx = remoteStr.indexOf("+");
-      final remoteBaseVer = plusIdx > 0 ? remoteStr.substring(0, plusIdx) : remoteStr;
-      bool hasNewVersion = localVer != remoteBaseVer;
+      String normalizeTag(String raw) {
+        var s = raw.startsWith('v') || raw.startsWith('V') ? raw.substring(1) : raw;
+        final plusIdx = s.indexOf("+");
+        if (plusIdx > 0) s = s.substring(0, plusIdx);
+        final buildIdx = s.indexOf("-build");
+        if (buildIdx > 0) s = s.substring(0, buildIdx);
+        return s.trim();
+      }
+
+      int? extractBuild(String raw) {
+        final plusMatch = RegExp(r'\+(\d+)$').firstMatch(raw);
+        if (plusMatch != null) return int.tryParse(plusMatch.group(1)!);
+        final buildMatch = RegExp(r'-build(\d+)$').firstMatch(raw);
+        if (buildMatch != null) return int.tryParse(buildMatch.group(1)!);
+        return null;
+      }
+
+      final remoteBaseVer = normalizeTag(remoteStr);
+      final remoteBuild = extractBuild(remoteStr);
+      final localBuildInt = int.tryParse(localBuild);
+      final bool sameVersion = localVer == remoteBaseVer;
+      final bool hasNewBuild = sameVersion && remoteBuild != null && localBuildInt != null && remoteBuild > localBuildInt;
+      bool hasNewVersion = !sameVersion || hasNewBuild;
 
       //不需要通知且没有新版本，直接返回
       if (!mustNotification && !hasNewVersion) return;

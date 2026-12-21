@@ -1,6 +1,13 @@
 import 'package:enough_convert/enough_convert.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
+bool get kIsDesktopPlatform =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.linux);
 
 extension Controller on GetInterface {
   T findOrPut<T>(T Function() creator) {
@@ -15,12 +22,20 @@ extension Controller on GetInterface {
 }
 
 extension ScreenInfo on BuildContext {
-  bool isLargeScreen() => MediaQuery.of(this).size.width > MediaQuery.of(this).size.height;
+  bool get isDesktop => kIsDesktopPlatform;
 
-  bool isTabletLikeScreen() => MediaQuery.of(this).size.shortestSide >= 600;
+  bool isLargeScreen() {
+    final size = MediaQuery.sizeOf(this);
+    if (kIsDesktopPlatform) {
+      return size.width >= 840;
+    }
+    return size.width > size.height;
+  }
+
+  bool isTabletLikeScreen() => MediaQuery.sizeOf(this).shortestSide >= 600;
 
   bool shouldAutoUseDualPage() {
-    final size = MediaQuery.of(this).size;
+    final size = MediaQuery.sizeOf(this);
     return size.shortestSide >= 600 && size.width > size.height;
   }
 }

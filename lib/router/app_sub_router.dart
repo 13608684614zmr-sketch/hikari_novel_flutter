@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/pages/main/controller.dart';
 import 'package:hikari_novel_flutter/router/route_path.dart';
 
 class AppSubRouter {
@@ -17,6 +18,17 @@ class AppSubRouter {
       Get.offAndToNamed(name, arguments: arg, id: subNavigatorId);
     } else {
       Get.toNamed(name, arguments: arg, id: subNavigatorId);
+    }
+  }
+
+  static void closeContent() {
+    final nav = subNavigatorKey?.currentState;
+    if (nav != null) {
+      nav.popUntil((route) => route.isFirst || route.settings.name == RoutePath.logo);
+    }
+    currentContentRouteName = RoutePath.logo;
+    if (Get.isRegistered<MainController>()) {
+      Get.find<MainController>().showContent.value = false;
     }
   }
 

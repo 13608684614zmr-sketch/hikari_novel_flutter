@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../../common/constants.dart';
+import '../../../common/extension.dart';
 import '../../../router/route_path.dart';
 
 class VerticalReadPage extends StatefulWidget {
@@ -19,10 +20,15 @@ class VerticalReadPage extends StatefulWidget {
   final TextStyle style;
   final int paraSpacing;
   final int paraIndent;
+  final double? maxContentWidth;
+  final String? chapterTitle;
+  final bool hasPrevChapter;
+  final bool hasNextChapter;
   final void Function(double position, double max) onScroll;
   final void Function(double position, double max)? onScrollEnd;
   final VoidCallback? onPrevChapter;
   final VoidCallback? onNextChapter;
+  final VoidCallback? onOpenCatalogue;
 
   const VerticalReadPage(
     this.text,
@@ -32,10 +38,15 @@ class VerticalReadPage extends StatefulWidget {
     required this.style,
     required this.paraSpacing,
     required this.paraIndent,
+    this.maxContentWidth,
+    this.chapterTitle,
+    this.hasPrevChapter = true,
+    this.hasNextChapter = true,
     required this.onScroll,
     this.onScrollEnd,
     this.onPrevChapter,
     this.onNextChapter,
+    this.onOpenCatalogue,
     super.key,
   });
 
@@ -160,6 +171,40 @@ class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerPro
     widget.onScrollEnd?.call(position.pixels, position.maxScrollExtent);
   }
 
+  /// 桌面端键盘平滑滚动偏移（正值向下，负值向上）
+  void scrollBy(double delta, {bool animate = true}) {
+    if (!controller.hasClients) return;
+    final position = controller.position;
+    if (!position.hasContentDimensions) return;
+    final target = (position.pixels + delta).clamp(0.0, position.maxScrollExtent);
+    if (animate) {
+      controller.animateTo(target, duration: const Duration(milliseconds: 160), curve: Curves.easeOutCubic);
+    } else {
+      controller.jumpTo(target);
+    }
+  }
+
+  /// 桌面端翻屏（Space / PageDown / PageUp）
+  void scrollPage({required bool down}) {
+    if (!controller.hasClients) return;
+    final position = controller.position;
+    if (!position.hasContentDimensions) return;
+    final step = (position.viewportDimension * 0.82).clamp(180.0, 1200.0);
+    scrollBy(down ? step : -step);
+  }
+
+  void scrollToTop() {
+    if (!controller.hasClients) return;
+    controller.animateTo(0.0, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+  }
+
+  void scrollToBottom() {
+    if (!controller.hasClients) return;
+    final position = controller.position;
+    if (!position.hasContentDimensions) return;
+    controller.animateTo(position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+  }
+
   void resetPage() {
     text = widget.text;
     textStyle = widget.style;
@@ -232,7 +277,9 @@ class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerPro
     final armed = visual.abs() >= _triggerOffset;
     if (armed && !_hapticTriggered) {
       _hapticTriggered = true;
-      HapticFeedback.lightImpact();
+      if (!kIsDesktopPlatform) {
+        HapticFeedback.lightImpact();
+      }
     } else if (!armed && _hapticTriggered) {
       _hapticTriggered = false;
     }
@@ -347,92 +394,182 @@ class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerPro
 
     final mediaSize = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final int imageCacheWidth = (mediaSize.width * dpr).round().clamp(360, 2160);
     final colorScheme = Theme.of(context).colorScheme;
     final topSafeInset = MediaQuery.paddingOf(context).top;
+    final isDesktop = context.isDesktop;
 
-    return Stack(
-      children: [
-        RepaintBoundary(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _handleScrollNotification,
-            child: ScrollConfiguration(
-              behavior: const _VerticalReaderScrollBehavior(),
-              child: CustomScrollView(
-                controller: controller,
-                dragStartBehavior: DragStartBehavior.down,
-                scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
-                physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-                slivers: [
-                  SliverPadding(
-                    padding: padding,
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (_, index) {
-                          final item = _items[index];
-                          switch (item.type) {
-                            case ReaderItemType.text:
-                              return _buildText(item.content);
-                            case ReaderItemType.image:
-                              return _buildImage(item.content, item.index!, imageCacheWidth);
-                          }
-                        },
-                        childCount: _items.length,
-                        addAutomaticKeepAlives: false,
-                        addRepaintBoundaries: false,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double viewportWidth = constraints.maxWidth.isFinite && constraints.maxWidth > 0 ? constraints.maxWidth : mediaSize.width;
+        final double? configuredMax = widget.maxContentWidth;
+        final bool applyColumnLimit = isDesktop && configuredMax != null && configuredMax > 0 && configuredMax < 1380 && viewportWidth > configuredMax;
+        final double extraSideInset = applyColumnLimit ? ((viewportWidth - configuredMax) / 2.0) : 0.0;
+        final EdgeInsets effectivePadding = EdgeInsets.fromLTRB(
+          padding.left + extraSideInset,
+          padding.top + (isDesktop ? 16 : 0),
+          padding.right + extraSideInset,
+          padding.bottom + (isDesktop ? 28 : 0),
+        );
+        final double effectiveContentWidth = (viewportWidth - effectivePadding.left - effectivePadding.right).clamp(240.0, viewportWidth);
+        final int imageCacheWidth = (effectiveContentWidth * dpr).round().clamp(360, 2160);
+
+        Widget scrollView = CustomScrollView(
+          controller: controller,
+          dragStartBehavior: DragStartBehavior.down,
+          scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
+          physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          slivers: [
+            if (isDesktop && (widget.chapterTitle?.trim().isNotEmpty ?? false))
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(effectivePadding.left, effectivePadding.top, effectivePadding.right, 16),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.chapterTitle!,
+                        style: textStyle.copyWith(
+                          fontSize: (textStyle.fontSize ?? 16) + 6,
+                          fontWeight: FontWeight.w700,
+                          height: 1.4,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: (textStyle.color ?? colorScheme.onSurface).withValues(alpha: 0.16)),
+                    ],
                   ),
-                ],
+                ),
+              ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                effectivePadding.left,
+                isDesktop && (widget.chapterTitle?.trim().isNotEmpty ?? false) ? 8 : effectivePadding.top,
+                effectivePadding.right,
+                isDesktop ? 20 : effectivePadding.bottom,
+              ),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (_, index) {
+                    final item = _items[index];
+                    switch (item.type) {
+                      case ReaderItemType.text:
+                        return _buildText(item.content);
+                      case ReaderItemType.image:
+                        return _buildImage(item.content, item.index!, imageCacheWidth);
+                    }
+                  },
+                  childCount: _items.length,
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: false,
+                ),
               ),
             ),
-          ),
-        ),
-        // Top & bottom edge pull indicator for prev/next chapter (isolated from list rebuilds)
-        Positioned.fill(
-          child: IgnorePointer(
-            child: RepaintBoundary(
-              child: ValueListenableBuilder<double>(
-                valueListenable: _edgePullOffset,
-                builder: (_, pull, _) {
-                  if (pull.abs() < 2.0) {
-                    return const SizedBox.shrink();
-                  }
-                  final isTop = pull > 0;
-                  final progress = (pull.abs() / _triggerOffset).clamp(0.0, 1.0);
-                  final armed = pull.abs() >= _triggerOffset;
-                  return Align(
-                    alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
-                    child: Transform.translate(
-                      offset: Offset(
-                        0,
-                        isTop ? (topSafeInset + pull - 40.0) : (pull + 40.0),
-                      ),
-                      child: Opacity(
-                        opacity: progress,
-                        child: Transform.scale(
-                          scale: armed ? 1.08 : (0.85 + 0.15 * progress),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: armed ? colorScheme.primary : colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(24),
+            if (isDesktop)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(effectivePadding.left, 12, effectivePadding.right, effectivePadding.bottom + 24),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      Divider(height: 1, color: (textStyle.color ?? colorScheme.onSurface).withValues(alpha: 0.16)),
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: widget.hasPrevChapter ? widget.onPrevChapter : null,
+                            icon: const Icon(Icons.chevron_left),
+                            label: Text("prev_chapter".tr),
+                          ),
+                          if (widget.onOpenCatalogue != null)
+                            OutlinedButton.icon(
+                              onPressed: widget.onOpenCatalogue,
+                              icon: const Icon(Icons.list_alt, size: 18),
+                              label: Text("catalogue".tr),
                             ),
-                            padding: const EdgeInsets.all(12),
-                            child: Icon(
-                              isTop ? Icons.arrow_circle_up : Icons.arrow_circle_down,
-                              color: armed ? colorScheme.onPrimary : colorScheme.primary,
+                          FilledButton.icon(
+                            onPressed: widget.hasNextChapter ? widget.onNextChapter : null,
+                            icon: const Icon(Icons.chevron_right),
+                            iconAlignment: IconAlignment.end,
+                            label: Text("next_chapter".tr),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
+
+        if (isDesktop) {
+          scrollView = Scrollbar(
+            controller: controller,
+            interactive: true,
+            radius: const Radius.circular(4),
+            child: scrollView,
+          );
+        }
+
+        return Stack(
+          children: [
+            RepaintBoundary(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _handleScrollNotification,
+                child: ScrollConfiguration(
+                  behavior: const _VerticalReaderScrollBehavior(),
+                  child: scrollView,
+                ),
+              ),
+            ),
+            // Top & bottom edge pull indicator for prev/next chapter (isolated from list rebuilds)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _edgePullOffset,
+                    builder: (_, pull, _) {
+                      if (pull.abs() < 2.0) {
+                        return const SizedBox.shrink();
+                      }
+                      final isTop = pull > 0;
+                      final progress = (pull.abs() / _triggerOffset).clamp(0.0, 1.0);
+                      final armed = pull.abs() >= _triggerOffset;
+                      return Align(
+                        alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
+                        child: Transform.translate(
+                          offset: Offset(
+                            0,
+                            isTop ? (topSafeInset + pull - 40.0) : (pull + 40.0),
+                          ),
+                          child: Opacity(
+                            opacity: progress,
+                            child: Transform.scale(
+                              scale: armed ? 1.08 : (0.85 + 0.15 * progress),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: armed ? colorScheme.primary : colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                padding: const EdgeInsets.all(12),
+                                child: Icon(
+                                  isTop ? Icons.arrow_circle_up : Icons.arrow_circle_down,
+                                  color: armed ? colorScheme.onPrimary : colorScheme.primary,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  );
-                },
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -513,6 +650,7 @@ class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerPro
       p.bottom,
       widget.paraIndent,
       widget.paraSpacing,
+      widget.maxContentWidth,
     ].join("|");
   }
 }

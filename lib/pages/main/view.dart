@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/pages/main/controller.dart';
@@ -18,7 +19,25 @@ class MainPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return context.isLargeScreen() ? _buildLargeScreenScaffold() : _buildSmallScreenScaffold();
+    final content = context.isLargeScreen() ? _buildLargeScreenScaffold(context) : _buildSmallScreenScaffold();
+    if (!context.isDesktop) return content;
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          final subNav = AppSubRouter.subNavigatorKey?.currentState;
+          if (subNav != null && subNav.canPop()) {
+            subNav.pop();
+          } else if (controller.showContent.value) {
+            AppSubRouter.closeContent();
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
+          AppSubRouter.toSearch(author: null);
+        },
+      },
+      child: Focus(autofocus: true, child: content),
+    );
   }
 
   Widget _buildSmallScreenScaffold() {
@@ -51,13 +70,60 @@ class MainPage extends StatelessWidget {
     );
   }
 
-  Widget _buildLargeScreenScaffold() {
+  Widget _buildLargeScreenScaffold(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDesktop = context.isDesktop;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       body: Row(
         children: [
           Obx(
             () => NavigationRail(
-              labelType: NavigationRailLabelType.all, //显示所有标签
+              minWidth: isDesktop ? 76 : 72,
+              backgroundColor: isDesktop ? colorScheme.surfaceContainerLowest : null,
+              labelType: NavigationRailLabelType.all,
+              leading: isDesktop
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 16),
+                      child: Tooltip(
+                        message: "Hikari Novel",
+                        child: Image.asset("assets/images/logo_transparent.png", width: 34, height: 34),
+                      ),
+                    )
+                  : null,
+              trailing: isDesktop
+                  ? Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: "${"search".tr} (Ctrl+K)",
+                                onPressed: () => AppSubRouter.toSearch(author: null),
+                                icon: const Icon(Icons.search),
+                              ),
+                              const SizedBox(height: 4),
+                              IconButton(
+                                tooltip: isDark ? "light_mode".tr : "dark_mode".tr,
+                                onPressed: () => controller.toggleLightDarkTheme(context),
+                                icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+                              ),
+                              const SizedBox(height: 4),
+                              IconButton(
+                                tooltip: "setting".tr,
+                                onPressed: AppSubRouter.toSetting,
+                                icon: const Icon(Icons.settings_outlined),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
               destinations: [
                 NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text("home".tr)),
                 NavigationRailDestination(icon: Icon(Icons.book_outlined), selectedIcon: Icon(Icons.book), label: Text("bookshelf".tr)),
@@ -67,14 +133,129 @@ class MainPage extends StatelessWidget {
               onDestinationSelected: (index) => controller.selectedIndex.value = index,
             ),
           ),
-          Obx(
-            () => Expanded(
-              flex: 1,
-              child: IndexedStack(index: controller.selectedIndex.value, children: controller.pages),
+          VerticalDivider(width: 1, thickness: 1, color: colorScheme.outlineVariant.withValues(alpha: 0.45)),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final totalWidth = constraints.maxWidth;
+                return Obx(() {
+                  final showRightPane = controller.showContent.value;
+                  final leftRatio = isDesktop ? controller.leftPaneRatio.value : 0.5;
+                  final double dividerWidth = isDesktop ? (showRightPane ? 7.0 : 0.0) : 1.0;
+                  final double availableForPanes = (totalWidth - dividerWidth).clamp(0.0, double.infinity);
+                  final double rightWidth = (isDesktop && !showRightPane)
+                      ? 0.0
+                      : (availableForPanes * (1.0 - leftRatio)).clamp(
+                          availableForPanes > 680 ? 340.0 : availableForPanes * 0.45,
+                          availableForPanes > 680 ? availableForPanes - 340.0 : availableForPanes * 0.55,
+                        );
+
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: IndexedStack(index: controller.selectedIndex.value, children: controller.pages),
+                      ),
+                      if (isDesktop && showRightPane)
+                        _DesktopSplitDivider(
+                          onDragDelta: (dx) => controller.updateLeftPaneRatio(dx, availableForPanes),
+                        )
+                      else if (!isDesktop)
+                        VerticalDivider(width: 1, thickness: 1, color: colorScheme.outlineVariant.withValues(alpha: 0.45)),
+                      SizedBox(
+                        width: rightWidth,
+                        child: Offstage(
+                          offstage: isDesktop && !showRightPane,
+                          child: Column(
+                            children: [
+                              if (isDesktop && showRightPane)
+                                Container(
+                                  height: 36,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.surfaceContainerLow,
+                                    border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.45))),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        iconSize: 18,
+                                        tooltip: "back_to_previous_web_page".tr,
+                                        onPressed: () {
+                                          final nav = AppSubRouter.subNavigatorKey?.currentState;
+                                          if (nav != null && nav.canPop()) {
+                                            nav.pop();
+                                          }
+                                        },
+                                        icon: const Icon(Icons.arrow_back),
+                                      ),
+                                      const Spacer(),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        ),
+                                        onPressed: AppSubRouter.closeContent,
+                                        icon: const Icon(Icons.close, size: 16),
+                                        label: Text("close_panel".tr, style: const TextStyle(fontSize: 12)),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              Expanded(child: _buildContentNavigator(controller)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                });
+              },
             ),
           ),
-          Expanded(flex: 1, child: _buildContentNavigator(controller)),
         ],
+      ),
+    );
+  }
+}
+
+class _DesktopSplitDivider extends StatefulWidget {
+  const _DesktopSplitDivider({required this.onDragDelta});
+
+  final ValueChanged<double> onDragDelta;
+
+  @override
+  State<_DesktopSplitDivider> createState() => _DesktopSplitDividerState();
+}
+
+class _DesktopSplitDividerState extends State<_DesktopSplitDivider> {
+  bool _hovered = false;
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final active = _hovered || _dragging;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => setState(() => _dragging = true),
+        onHorizontalDragUpdate: (details) => widget.onDragDelta(details.delta.dx),
+        onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+        onHorizontalDragCancel: () => setState(() => _dragging = false),
+        child: SizedBox(
+          width: 7,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: active ? 3 : 1,
+              color: active ? colorScheme.primary.withValues(alpha: 0.7) : colorScheme.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -98,10 +279,11 @@ Widget _buildContentNavigator(MainController controller) {
         }
 
         //下面是通用处理方式
-        if (Navigator.canPop(Get.context!)) {
+        final ctx = Get.context;
+        if (ctx != null && Navigator.canPop(ctx)) {
           Get.back();
           return;
-        } else if (AppSubRouter.subNavigatorKey!.currentState!.canPop()) {
+        } else if (AppSubRouter.subNavigatorKey?.currentState?.canPop() == true) {
           AppSubRouter.subNavigatorKey!.currentState!.pop();
           return;
         }

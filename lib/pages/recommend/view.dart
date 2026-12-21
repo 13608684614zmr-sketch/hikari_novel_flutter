@@ -1,6 +1,7 @@
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
 import 'package:hikari_novel_flutter/pages/recommend/controller.dart';
 import 'package:hikari_novel_flutter/pages/recommend/widgets/recommend_block_view.dart';
@@ -14,6 +15,8 @@ class RecommendView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = context.isDesktop;
+
     return KeepAliveWrapper(
       child: Stack(
         children: [
@@ -21,10 +24,11 @@ class RecommendView extends StatelessWidget {
             () => Offstage(
               offstage: controller.pageState.value != PageState.success,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(8, 0, 8, 0),
+                padding: EdgeInsets.fromLTRB(isDesktop ? 14 : 8, 0, isDesktop ? 14 : 8, 0),
                 child: EasyRefresh(
                   onRefresh: controller.getRecommend,
                   child: ListView(
+                    padding: const EdgeInsets.only(bottom: 24),
                     children: controller.data.map((item) {
                       return RecommendBlockView(block: item);
                     }).toList(),

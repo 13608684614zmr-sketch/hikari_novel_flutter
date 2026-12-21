@@ -4,7 +4,7 @@ import 'package:get/get.dart';
 
 const String kAppName = "Hikari Novel";
 
-const String kLatestUrl = "https://api.github.com/repos/15dd/hikari_novel_flutter/releases/latest";
+const String kLatestUrl = "https://api.github.com/repos/13608684614zmr-sketch/hikari_novel_flutter/releases/latest";
 
 String get kFallbackUserAgent {
   if (kIsWeb) {
@@ -43,7 +43,11 @@ const double kCardBorderRadius = 6.0;
 
 const EdgeInsets kCommentAndReplyCardPadding = EdgeInsets.fromLTRB(20, 16, 20, 16);
 
-final TextStyle kCommentAndReplyUsernameTextStyle = TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Theme.of(Get.context!).colorScheme.primary);
+TextStyle get kCommentAndReplyUsernameTextStyle {
+  final ctx = Get.context;
+  final primaryColor = ctx != null ? Theme.of(ctx).colorScheme.primary : Colors.blue;
+  return TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: primaryColor);
+}
 
 const int kScrollReadMode = 1;
 

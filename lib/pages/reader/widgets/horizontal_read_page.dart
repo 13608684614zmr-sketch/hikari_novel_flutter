@@ -126,6 +126,8 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
     });
   }
 
+  Size _constraintSize = Size.zero;
+
   void resetPage() {
     final generation = ++_layoutGeneration;
     text = widget.text;
@@ -136,6 +138,9 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
     pageWidth = (size.width - padding.left - padding.right).floorToDouble();
     pageWidth = widget.isDualPage ? (pageWidth - widget.dualPageSpacing * 2) / 2 : pageWidth;
     pageHeight = size.height - padding.top - padding.bottom;
+    if (pageWidth < 80 || pageHeight < 80) {
+      return;
+    }
     if (text.isEmpty && images.isEmpty) {
       index = 0;
       setState(() {
@@ -192,6 +197,25 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final nextSize = Size(constraints.maxWidth, constraints.maxHeight);
+        if (nextSize.width >= 80 && nextSize.height >= 80 && nextSize != _constraintSize) {
+          _constraintSize = nextSize;
+          final newSig = _layoutSignature();
+          if (newSig != _lastLayoutSig) {
+            _lastLayoutSig = newSig;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) resetPage();
+            });
+          }
+        }
+        return _buildPager(context);
+      },
+    );
+  }
+
+  Widget _buildPager(BuildContext context) {
     if (widget.pageTurningAnimation) {
       final currentIndex = _clampPageIndex(index);
       return PaperCurlPager.builder(
@@ -485,7 +509,7 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
       final target = (index.clamp(0, _pageCount() <= 0 ? 0 : _pageCount() - 1) as num).toInt();
       if (widget.pageTurningAnimation) {
         widget.paperCurlController?.jumpToPage(target);
-      } else {
+      } else if (widget.controller.hasClients) {
         widget.controller.jumpToPage(target);
       }
     });
@@ -599,7 +623,7 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
     TextPainter painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: TextStyle(fontSize: fontSize, height: lineHeight),
+        style: TextStyle(fontFamily: textStyle.fontFamily, fontSize: fontSize, height: lineHeight),
       ),
       textDirection: TextDirection.ltr,
       maxLines: 1,
@@ -616,8 +640,9 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
     return [
       widget.isDualPage,
       widget.dualPageSpacing,
-      size.width,
-      size.height,
+      size.width.round(),
+      size.height.round(),
+      s.fontFamily,
       s.fontSize,
       s.height,
       s.letterSpacing,
@@ -633,6 +658,9 @@ class _HorizontalReadPageState extends State<HorizontalReadPage> with WidgetsBin
   }
 
   Size _currentViewSize() {
+    if (_constraintSize.width >= 80 && _constraintSize.height >= 80) {
+      return _constraintSize;
+    }
     final views = WidgetsBinding.instance.platformDispatcher.views;
     if (views.isNotEmpty) {
       final view = views.first;

@@ -1,6 +1,7 @@
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/page_state.dart';
 import 'package:hikari_novel_flutter/pages/completion/controller.dart';
 import 'package:hikari_novel_flutter/widgets/keep_alive_wrapper.dart';
@@ -16,6 +17,8 @@ class CompletionView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = context.isDesktop;
+
     return KeepAliveWrapper(
       child: Stack(
         children: [
@@ -23,14 +26,14 @@ class CompletionView extends StatelessWidget {
             () => Offstage(
               offstage: controller.pageState.value != PageState.success,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(8, 0, 8, 0),
+                padding: EdgeInsets.fromLTRB(isDesktop ? 14 : 8, isDesktop ? 8 : 0, isDesktop ? 14 : 8, 0),
                 child: EasyRefresh(
                   onRefresh: () => controller.getPage(false),
                   onLoad: () => controller.getPage(true),
                   child: ResponsiveGridList(
-                    minItemWidth: 100,
-                    horizontalGridSpacing: 4,
-                    verticalGridSpacing: 4,
+                    minItemWidth: isDesktop ? 140 : 100,
+                    horizontalGridSpacing: isDesktop ? 10 : 4,
+                    verticalGridSpacing: isDesktop ? 10 : 4,
                     children: controller.data.map((item) {
                       return NovelCoverCard(novelCover: item);
                     }).toList(),

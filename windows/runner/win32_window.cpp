@@ -213,6 +213,19 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       return 0;
 
+    case WM_GETMINMAXINFO: {
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+      if (mmi != nullptr) {
+        HMONITOR monitor =
+            ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+        double scale_factor = dpi > 0 ? (dpi / 96.0) : 1.0;
+        mmi->ptMinTrackSize.x = Scale(760, scale_factor);
+        mmi->ptMinTrackSize.y = Scale(540, scale_factor);
+      }
+      return 0;
+    }
+
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
