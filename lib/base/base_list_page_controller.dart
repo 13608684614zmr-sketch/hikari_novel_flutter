@@ -14,7 +14,10 @@ abstract class BaseListPageController<T> extends GetxController {
 
   int _maxNum = 1;
   int _index = 0;
+  final RxBool isLoadingMore = false.obs;
   final RxList<T> data = RxList();
+
+  bool get hasMore => _index < _maxNum;
 
   @override
   void onReady() {
@@ -26,48 +29,66 @@ abstract class BaseListPageController<T> extends GetxController {
 
   List<T> getParser(String html);
 
+  Future<void> triggerAutoLoadMore() async {
+    if (isLoadingMore.value || !hasMore || pageState.value != PageState.success) {
+      return;
+    }
+    await getPage(true);
+  }
+
   Future<IndicatorResult> getPage(bool loadMore) async {
+    if (loadMore && isLoadingMore.value) return IndicatorResult.none;
     if (!loadMore) {
+      isLoadingMore.value = false;
       pageState.value = PageState.loading;
       data.clear();
       _index = 0;
+      _maxNum = 1;
     }
     if (_index >= _maxNum) return IndicatorResult.noMore;
 
+    if (loadMore) isLoadingMore.value = true;
     _index += 1;
-    final result = await getData(_index);
+    try {
+      final result = await getData(_index);
 
-    switch (result) {
-      case Success():
-        {
-          try {
-            if (!loadMore) _maxNum = Parser.getMaxNum(result.data);
-            data.addAll(getParser(result.data));
+      switch (result) {
+        case Success():
+          {
+            try {
+              if (!loadMore) {
+                _maxNum = Parser.getMaxNum(result.data);
+                if (_maxNum <= 0) _maxNum = 1;
+              }
+              data.addAll(getParser(result.data));
 
-            pageState.value = PageState.success;
-            return IndicatorResult.success;
-          } catch (e) {
-            if (!loadMore) {
-              errorMsg = e.toString();
-              pageState.value = PageState.error;
+              pageState.value = PageState.success;
+              return IndicatorResult.success;
+            } catch (e) {
+              if (!loadMore) {
+                errorMsg = e.toString();
+                pageState.value = PageState.error;
+              }
+              if (_index > 0) _index -= 1;
+              return IndicatorResult.fail;
             }
-            if (_index > 0) _index -= 1;
+          }
+        case Error():
+          {
+            if (!loadMore) {
+              pageState.value = PageState.error;
+              errorMsg = result.error;
+            } else {
+              showErrorDialog(result.error.toString(), [TextButton(onPressed: Get.back, child: Text("confirm".tr))]);
+            }
+            if (_index > 0) {
+              _index -= 1;
+            }
             return IndicatorResult.fail;
           }
-        }
-      case Error():
-        {
-          if (!loadMore) {
-            pageState.value = PageState.error;
-            errorMsg = result.error;
-          } else {
-            showErrorDialog(result.error.toString(), [TextButton(onPressed: Get.back, child: Text("confirm".tr))]);
-          }
-          if (_index > 0) {
-            _index -= 1;
-          }
-          return IndicatorResult.fail;
-        }
+      }
+    } finally {
+      if (loadMore) isLoadingMore.value = false;
     }
   }
 }

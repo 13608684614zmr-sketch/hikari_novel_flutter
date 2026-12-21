@@ -18,6 +18,9 @@ class MainController extends GetxController {
   /// 桌面分栏模式下左侧主内容占比（支持拖拽分隔线微调）
   RxDouble leftPaneRatio = 0.56.obs;
 
+  /// 是否正在拖拽分栏分隔线（拖拽时关闭动画保持跟手）
+  RxBool isDraggingSplit = false.obs;
+
   Rx<ThemeMode> themeMode = LocalStorageService.instance.getThemeMode().obs;
 
   @override

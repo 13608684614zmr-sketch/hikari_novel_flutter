@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/app_translations.dart';
+import 'package:hikari_novel_flutter/models/reader_shortcuts.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/horizontal_read_page.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/vertical_read_page.dart';
 import 'package:hikari_novel_flutter/service/tts_service.dart';
@@ -80,5 +82,23 @@ void main() {
     expect(tts.isPlaying.value, isFalse);
     expect(tts.isPaused.value, isFalse);
     expect(tts.isSessionActive.value, isFalse);
+  });
+
+  test('ReaderShortcutConfig customizes, swaps conflicts, and serializes cleanly', () {
+    final defaults = ReaderShortcutConfig.defaults();
+    expect(defaults.labelOf(ReaderShortcutAction.toggleFullscreen), 'F11');
+    expect(defaults.labelOf(ReaderShortcutAction.toggleSettings), 'S');
+
+    // Rebind settings to K and serialize/deserialize
+    final kBinding = ShortcutBinding.fromKey(LogicalKeyboardKey.keyK, ctrl: true);
+    final updated = defaults.withBinding(ReaderShortcutAction.toggleSettings, kBinding);
+    final restored = ReaderShortcutConfig.fromJsonString(updated.toJsonString());
+    expect(restored.bindingOf(ReaderShortcutAction.toggleSettings), kBinding);
+    expect(restored.labelOf(ReaderShortcutAction.toggleSettings), 'Ctrl + K');
+
+    // Rebinding catalogue to existing settings key swaps cleanly without duplicate conflict
+    final swapped = restored.withBinding(ReaderShortcutAction.toggleCatalogue, kBinding);
+    expect(swapped.bindingOf(ReaderShortcutAction.toggleCatalogue), kBinding);
+    expect(swapped.bindingOf(ReaderShortcutAction.toggleSettings), defaults.bindingOf(ReaderShortcutAction.toggleCatalogue));
   });
 }

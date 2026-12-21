@@ -419,31 +419,10 @@ class VerticalReadPageState extends State<VerticalReadPage> with SingleTickerPro
           scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
           physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
-            if (isDesktop && (widget.chapterTitle?.trim().isNotEmpty ?? false))
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(effectivePadding.left, effectivePadding.top, effectivePadding.right, 16),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.chapterTitle!,
-                        style: textStyle.copyWith(
-                          fontSize: (textStyle.fontSize ?? 16) + 6,
-                          fontWeight: FontWeight.w700,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Divider(height: 1, color: (textStyle.color ?? colorScheme.onSurface).withValues(alpha: 0.16)),
-                    ],
-                  ),
-                ),
-              ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 effectivePadding.left,
-                isDesktop && (widget.chapterTitle?.trim().isNotEmpty ?? false) ? 8 : effectivePadding.top,
+                effectivePadding.top,
                 effectivePadding.right,
                 isDesktop ? 20 : effectivePadding.bottom,
               ),

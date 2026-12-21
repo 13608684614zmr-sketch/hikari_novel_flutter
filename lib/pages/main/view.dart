@@ -140,70 +140,93 @@ class MainPage extends StatelessWidget {
                 final totalWidth = constraints.maxWidth;
                 return Obx(() {
                   final showRightPane = controller.showContent.value;
+                  final isDragging = controller.isDraggingSplit.value;
                   final leftRatio = isDesktop ? controller.leftPaneRatio.value : 0.5;
                   final double dividerWidth = isDesktop ? (showRightPane ? 7.0 : 0.0) : 1.0;
                   final double availableForPanes = (totalWidth - dividerWidth).clamp(0.0, double.infinity);
-                  final double rightWidth = (isDesktop && !showRightPane)
-                      ? 0.0
-                      : (availableForPanes * (1.0 - leftRatio)).clamp(
-                          availableForPanes > 680 ? 340.0 : availableForPanes * 0.45,
-                          availableForPanes > 680 ? availableForPanes - 340.0 : availableForPanes * 0.55,
-                        );
+                  final double targetOpenWidth = (availableForPanes * (1.0 - leftRatio)).clamp(
+                    availableForPanes > 680 ? 340.0 : availableForPanes * 0.45,
+                    availableForPanes > 680 ? availableForPanes - 340.0 : availableForPanes * 0.55,
+                  );
+                  final double rightWidth = (isDesktop && !showRightPane) ? 0.0 : targetOpenWidth;
+                  final Duration animDuration = (!isDesktop || isDragging) ? Duration.zero : const Duration(milliseconds: 240);
 
                   return Row(
                     children: [
                       Expanded(
                         child: IndexedStack(index: controller.selectedIndex.value, children: controller.pages),
                       ),
-                      if (isDesktop && showRightPane)
-                        _DesktopSplitDivider(
-                          onDragDelta: (dx) => controller.updateLeftPaneRatio(dx, availableForPanes),
+                      if (isDesktop)
+                        AnimatedContainer(
+                          duration: animDuration,
+                          curve: Curves.easeOutCubic,
+                          width: showRightPane ? 7.0 : 0.0,
+                          child: showRightPane
+                              ? _DesktopSplitDivider(
+                                  onDragDelta: (dx) => controller.updateLeftPaneRatio(dx, availableForPanes),
+                                  onDragStateChanged: (active) => controller.isDraggingSplit.value = active,
+                                )
+                              : const SizedBox.shrink(),
                         )
-                      else if (!isDesktop)
+                      else
                         VerticalDivider(width: 1, thickness: 1, color: colorScheme.outlineVariant.withValues(alpha: 0.45)),
-                      SizedBox(
+                      AnimatedContainer(
+                        duration: animDuration,
+                        curve: Curves.easeOutCubic,
                         width: rightWidth,
-                        child: Offstage(
-                          offstage: isDesktop && !showRightPane,
-                          child: Column(
-                            children: [
-                              if (isDesktop && showRightPane)
-                                Container(
-                                  height: 36,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.surfaceContainerLow,
-                                    border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.45))),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        iconSize: 18,
-                                        tooltip: "back_to_previous_web_page".tr,
-                                        onPressed: () {
-                                          final nav = AppSubRouter.subNavigatorKey?.currentState;
-                                          if (nav != null && nav.canPop()) {
-                                            nav.pop();
-                                          }
-                                        },
-                                        icon: const Icon(Icons.arrow_back),
+                        clipBehavior: Clip.hardEdge,
+                        decoration: const BoxDecoration(),
+                        child: OverflowBox(
+                          minWidth: targetOpenWidth,
+                          maxWidth: targetOpenWidth,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: IgnorePointer(
+                            ignoring: isDesktop && !showRightPane,
+                            child: AnimatedOpacity(
+                              duration: animDuration,
+                              curve: Curves.easeOutCubic,
+                              opacity: (!isDesktop || showRightPane) ? 1.0 : 0.0,
+                              child: Column(
+                                children: [
+                                  if (isDesktop)
+                                    Container(
+                                      height: 36,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.surfaceContainerLow,
+                                        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.45))),
                                       ),
-                                      const Spacer(),
-                                      TextButton.icon(
-                                        style: TextButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                                        ),
-                                        onPressed: AppSubRouter.closeContent,
-                                        icon: const Icon(Icons.close, size: 16),
-                                        label: Text("close_panel".tr, style: const TextStyle(fontSize: 12)),
+                                      child: Row(
+                                        children: [
+                                          IconButton(
+                                            visualDensity: VisualDensity.compact,
+                                            iconSize: 18,
+                                            tooltip: "back_to_previous_web_page".tr,
+                                            onPressed: () {
+                                              final nav = AppSubRouter.subNavigatorKey?.currentState;
+                                              if (nav != null && nav.canPop()) {
+                                                nav.pop();
+                                              }
+                                            },
+                                            icon: const Icon(Icons.arrow_back),
+                                          ),
+                                          const Spacer(),
+                                          TextButton.icon(
+                                            style: TextButton.styleFrom(
+                                              visualDensity: VisualDensity.compact,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            ),
+                                            onPressed: AppSubRouter.closeContent,
+                                            icon: const Icon(Icons.close, size: 16),
+                                            label: Text("close_panel".tr, style: const TextStyle(fontSize: 12)),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
-                                ),
-                              Expanded(child: _buildContentNavigator(controller)),
-                            ],
+                                    ),
+                                  Expanded(child: _buildContentNavigator(controller)),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -220,9 +243,10 @@ class MainPage extends StatelessWidget {
 }
 
 class _DesktopSplitDivider extends StatefulWidget {
-  const _DesktopSplitDivider({required this.onDragDelta});
+  const _DesktopSplitDivider({required this.onDragDelta, required this.onDragStateChanged});
 
   final ValueChanged<double> onDragDelta;
+  final ValueChanged<bool> onDragStateChanged;
 
   @override
   State<_DesktopSplitDivider> createState() => _DesktopSplitDividerState();
@@ -231,6 +255,12 @@ class _DesktopSplitDivider extends StatefulWidget {
 class _DesktopSplitDividerState extends State<_DesktopSplitDivider> {
   bool _hovered = false;
   bool _dragging = false;
+
+  void _setDragging(bool value) {
+    if (_dragging == value) return;
+    setState(() => _dragging = value);
+    widget.onDragStateChanged(value);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -242,10 +272,10 @@ class _DesktopSplitDividerState extends State<_DesktopSplitDivider> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => setState(() => _dragging = true),
+        onHorizontalDragStart: (_) => _setDragging(true),
         onHorizontalDragUpdate: (details) => widget.onDragDelta(details.delta.dx),
-        onHorizontalDragEnd: (_) => setState(() => _dragging = false),
-        onHorizontalDragCancel: () => setState(() => _dragging = false),
+        onHorizontalDragEnd: (_) => _setDragging(false),
+        onHorizontalDragCancel: () => _setDragging(false),
         child: SizedBox(
           width: 7,
           child: Center(

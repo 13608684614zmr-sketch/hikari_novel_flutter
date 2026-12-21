@@ -27,6 +27,7 @@ class FlutterWindow : public Win32Window {
  private:
   void SetupWindowChannel();
   void SetFullscreen(bool fullscreen);
+  flutter::EncodableList GetInstalledFonts();
 
   // The project to run.
   flutter::DartProject project_;

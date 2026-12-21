@@ -60,7 +60,8 @@ class LocalStorageService extends GetxService {
       kReaderParaIndent = "readerParaIndent",
       kReaderParaSpacing = "readerParaSpacing",
       kReaderBottomStatusBarHorizontalSpacing = "readerBottomStatusBarHorizontalSpacing",
-      kReaderMaxContentWidth = "readerMaxContentWidth";
+      kReaderMaxContentWidth = "readerMaxContentWidth",
+      kReaderShortcutsJson = "readerShortcutsJson";
 
   Future<void> init() async {
     final Directory dir = await getApplicationSupportDirectory();
@@ -257,4 +258,8 @@ class LocalStorageService extends GetxService {
   double getReaderMaxContentWidth() => (_reader.get(kReaderMaxContentWidth, defaultValue: 820.0) as num).toDouble();
 
   void setReaderMaxContentWidth(double value) => _reader.put(kReaderMaxContentWidth, value);
+
+  String? getReaderShortcutsJson() => _reader.get(kReaderShortcutsJson) as String?;
+
+  void setReaderShortcutsJson(String? value) => _reader.put(kReaderShortcutsJson, value);
 }

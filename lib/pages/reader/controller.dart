@@ -11,6 +11,7 @@ import 'package:hikari_novel_flutter/common/constants.dart';
 import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/dual_page_mode.dart';
 import 'package:hikari_novel_flutter/models/reader_direction.dart';
+import 'package:hikari_novel_flutter/models/reader_shortcuts.dart';
 import 'package:hikari_novel_flutter/models/resource.dart';
 import 'package:hikari_novel_flutter/parser/parser.dart';
 import 'package:hikari_novel_flutter/pages/novel_detail/controller.dart';
@@ -61,10 +62,14 @@ class ReaderController extends GetxController {
   Rx<DateTime> currentTime = DateTime.now().obs;
   RxString currentTimeText = _formatClock(DateTime.now()).obs;
 
-  /// 桌面端交互状态（全屏、侧边目录、侧边设置）
+  /// 桌面端交互状态（全屏、侧边目录、侧边设置、自定义快捷键、已安装字体）
   RxBool isDesktopFullscreen = false.obs;
   RxBool showCatalogueDrawer = false.obs;
   RxBool showSettingsDrawer = false.obs;
+  Rx<ReaderShortcutConfig> shortcutConfig = ReaderShortcutConfig.fromJsonString(LocalStorageService.instance.getReaderShortcutsJson()).obs;
+  RxList<Map<String, String>> installedSystemFonts = <Map<String, String>>[].obs;
+  RxBool isLoadingSystemFonts = false.obs;
+  bool _systemFontsLoaded = false;
 
   static String _formatClock(DateTime time) {
     final h = time.hour.toString().padLeft(2, '0');
@@ -261,6 +266,53 @@ class ReaderController extends GetxController {
     if (next != readerSettingsState.value.fontSize) {
       changeFontSize(next);
     }
+  }
+
+  void updateShortcut(ReaderShortcutAction action, ShortcutBinding binding) {
+    final updated = shortcutConfig.value.withBinding(action, binding);
+    shortcutConfig.value = updated;
+    LocalStorageService.instance.setReaderShortcutsJson(updated.toJsonString());
+  }
+
+  void resetShortcuts() {
+    final defaults = ReaderShortcutConfig.defaults();
+    shortcutConfig.value = defaults;
+    LocalStorageService.instance.setReaderShortcutsJson(defaults.toJsonString());
+  }
+
+  Future<void> loadInstalledSystemFonts({bool force = false}) async {
+    if (kIsWeb || !Platform.isWindows) return;
+    if (_systemFontsLoaded && !force) return;
+    if (isLoadingSystemFonts.value) return;
+    isLoadingSystemFonts.value = true;
+    try {
+      final raw = await _desktopWindowChannel.invokeMethod<List<dynamic>>('getInstalledFonts');
+      final list = <Map<String, String>>[];
+      if (raw != null) {
+        for (final item in raw) {
+          if (item is Map) {
+            final family = item['family']?.toString().trim() ?? '';
+            final displayName = item['displayName']?.toString().trim() ?? family;
+            if (family.isNotEmpty) {
+              list.add({'family': family, 'displayName': displayName});
+            }
+          }
+        }
+      }
+      installedSystemFonts.assignAll(list);
+      _systemFontsLoaded = true;
+    } catch (e) {
+      Log.e("loadInstalledSystemFonts failed: $e");
+    } finally {
+      isLoadingSystemFonts.value = false;
+    }
+  }
+
+  Future<void> selectSystemFont(String? family) async {
+    await deleteFontDir();
+    changeReaderTextStyleFilePath(null);
+    changeReaderTextFamily(family);
+    isFontFileAvailable.value = false;
   }
 
   //获取初始页面位置
@@ -571,12 +623,18 @@ class ReaderController extends GetxController {
   }
 
   void changeReaderTextStyleFilePath(String? path) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(textStyleFilePath: path);
+    readerSettingsState.value = readerSettingsState.value.copyWith(
+      textStyleFilePath: path,
+      clearTextStyleFilePath: path == null,
+    );
     LocalStorageService.instance.setReaderTextStyleFilePath(path);
   }
 
   void changeReaderTextFamily(String? family) {
-    readerSettingsState.value = readerSettingsState.value.copyWith(textFamily: family);
+    readerSettingsState.value = readerSettingsState.value.copyWith(
+      textFamily: family,
+      clearTextFamily: family == null,
+    );
     LocalStorageService.instance.setReaderTextFamily(family);
   }
 
@@ -900,7 +958,9 @@ class ReaderSettingsState {
     Color? textColor,
     Color? bgColor,
     String? textStyleFilePath,
+    bool clearTextStyleFilePath = false,
     String? textFamily,
+    bool clearTextFamily = false,
     String? bgImagePath,
     String? readerDayBgImage,
     String? readerNightBgImage,
@@ -929,8 +989,8 @@ class ReaderSettingsState {
     bottomMargin: bottomMargin ?? this.bottomMargin,
     textColor: textColor ?? this.textColor,
     bgColor: bgColor ?? this.bgColor,
-    textStyleFilePath: textStyleFilePath ?? this.textStyleFilePath,
-    textFamily: textFamily ?? this.textFamily,
+    textStyleFilePath: clearTextStyleFilePath ? null : (textStyleFilePath ?? this.textStyleFilePath),
+    textFamily: clearTextFamily ? null : (textFamily ?? this.textFamily),
     bgImagePath: bgImagePath ?? this.bgImagePath,
     readerDayBgImage: readerDayBgImage ?? this.readerDayBgImage,
     readerNightBgImage: readerNightBgImage ?? this.readerNightBgImage,

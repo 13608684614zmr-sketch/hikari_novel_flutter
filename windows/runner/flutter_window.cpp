@@ -1,10 +1,17 @@
 #include "flutter_window.h"
 
+#include <dwrite.h>
 #include <flutter/standard_method_codec.h>
 
+#include <algorithm>
 #include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -78,8 +85,104 @@ void FlutterWindow::SetupWindowChannel() {
           result->Success(flutter::EncodableValue(is_fullscreen_));
           return;
         }
+        if (call.method_name() == "getInstalledFonts") {
+          result->Success(flutter::EncodableValue(GetInstalledFonts()));
+          return;
+        }
         result->NotImplemented();
       });
+}
+
+flutter::EncodableList FlutterWindow::GetInstalledFonts() {
+  flutter::EncodableList font_list;
+
+  IDWriteFactory* dwrite_factory = nullptr;
+  HRESULT hr = ::DWriteCreateFactory(
+      DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+      reinterpret_cast<IUnknown**>(&dwrite_factory));
+  if (FAILED(hr) || dwrite_factory == nullptr) {
+    return font_list;
+  }
+
+  IDWriteFontCollection* font_collection = nullptr;
+  hr = dwrite_factory->GetSystemFontCollection(&font_collection, FALSE);
+  if (SUCCEEDED(hr) && font_collection != nullptr) {
+    wchar_t user_locale[LOCALE_NAME_MAX_LENGTH] = {0};
+    if (::GetUserDefaultLocaleName(user_locale, LOCALE_NAME_MAX_LENGTH) == 0) {
+      wcscpy_s(user_locale, L"zh-CN");
+    }
+
+    auto read_name_at = [](IDWriteLocalizedStrings* names, UINT32 index) -> std::string {
+      UINT32 length = 0;
+      if (FAILED(names->GetStringLength(index, &length)) || length == 0) {
+        return "";
+      }
+      std::wstring buffer(length + 1, L'\0');
+      if (FAILED(names->GetString(index, &buffer[0], length + 1))) {
+        return "";
+      }
+      buffer.resize(length);
+      return Utf8FromUtf16(buffer.c_str());
+    };
+
+    UINT32 family_count = font_collection->GetFontFamilyCount();
+    std::set<std::string> seen_families;
+    std::vector<std::pair<std::string, std::string>> entries;
+    entries.reserve(family_count);
+
+    for (UINT32 i = 0; i < family_count; ++i) {
+      IDWriteFontFamily* family = nullptr;
+      if (FAILED(font_collection->GetFontFamily(i, &family)) || family == nullptr) {
+        continue;
+      }
+
+      IDWriteLocalizedStrings* names = nullptr;
+      if (SUCCEEDED(family->GetFamilyNames(&names)) && names != nullptr) {
+        UINT32 en_index = 0;
+        BOOL has_en = FALSE;
+        names->FindLocaleName(L"en-us", &en_index, &has_en);
+        std::string canonical = read_name_at(names, has_en ? en_index : 0);
+
+        UINT32 local_index = 0;
+        BOOL has_local = FALSE;
+        names->FindLocaleName(user_locale, &local_index, &has_local);
+        if (!has_local) {
+          names->FindLocaleName(L"zh-cn", &local_index, &has_local);
+        }
+        std::string localized = has_local ? read_name_at(names, local_index) : canonical;
+
+        if (!canonical.empty() && seen_families.insert(canonical).second) {
+          std::string display = (localized.empty() || localized == canonical)
+                                    ? canonical
+                                    : (localized + " (" + canonical + ")");
+          entries.emplace_back(canonical, display);
+        }
+        names->Release();
+      }
+      family->Release();
+    }
+
+    std::sort(entries.begin(), entries.end(),
+              [](const std::pair<std::string, std::string>& a,
+                 const std::pair<std::string, std::string>& b) {
+                // Keep CJK localized names near the top for Chinese readers
+                bool a_non_ascii = !a.second.empty() && static_cast<unsigned char>(a.second[0]) >= 0x80;
+                bool b_non_ascii = !b.second.empty() && static_cast<unsigned char>(b.second[0]) >= 0x80;
+                if (a_non_ascii != b_non_ascii) return a_non_ascii;
+                return a.second < b.second;
+              });
+
+    for (const auto& item : entries) {
+      flutter::EncodableMap map;
+      map[flutter::EncodableValue("family")] = flutter::EncodableValue(item.first);
+      map[flutter::EncodableValue("displayName")] = flutter::EncodableValue(item.second);
+      font_list.push_back(flutter::EncodableValue(std::move(map)));
+    }
+    font_collection->Release();
+  }
+
+  dwrite_factory->Release();
+  return font_list;
 }
 
 void FlutterWindow::SetFullscreen(bool fullscreen) {

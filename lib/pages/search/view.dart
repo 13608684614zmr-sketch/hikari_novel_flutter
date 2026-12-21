@@ -133,18 +133,28 @@ class SearchPage extends StatelessWidget {
                 offstage: controller.pageState.value != PageState.success,
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: EasyRefresh(
-                    onRefresh: () => controller.pageState.value == PageState.success ? controller.getPage(false) : null,
-                    onLoad: () => controller.pageState.value == PageState.success ? controller.getPage(true) : null,
-                    child: Padding(
-                      padding: EdgeInsets.zero,
-                      child: ResponsiveGridList(
-                        minItemWidth: context.isDesktop ? 140 : 100,
-                        horizontalGridSpacing: context.isDesktop ? 10 : 4,
-                        verticalGridSpacing: context.isDesktop ? 10 : 4,
-                        children: controller.data.map((item) {
-                          return NovelCoverCard(novelCover: item);
-                        }).toList(),
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.metrics.axis == Axis.vertical &&
+                          controller.pageState.value == PageState.success &&
+                          notification.metrics.pixels >= notification.metrics.maxScrollExtent - 320) {
+                        controller.triggerAutoLoadMore();
+                      }
+                      return false;
+                    },
+                    child: EasyRefresh(
+                      onRefresh: () => controller.pageState.value == PageState.success ? controller.getPage(false) : null,
+                      onLoad: () => controller.pageState.value == PageState.success ? controller.getPage(true) : null,
+                      child: Padding(
+                        padding: EdgeInsets.zero,
+                        child: ResponsiveGridList(
+                          minItemWidth: context.isDesktop ? 140 : 100,
+                          horizontalGridSpacing: context.isDesktop ? 10 : 4,
+                          verticalGridSpacing: context.isDesktop ? 10 : 4,
+                          children: controller.data.map((item) {
+                            return NovelCoverCard(novelCover: item);
+                          }).toList(),
+                        ),
                       ),
                     ),
                   ),

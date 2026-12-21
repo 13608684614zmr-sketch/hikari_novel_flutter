@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hikari_novel_flutter/common/extension.dart';
 import 'package:hikari_novel_flutter/models/reader_direction.dart';
+import 'package:hikari_novel_flutter/models/reader_shortcuts.dart';
 import 'package:hikari_novel_flutter/pages/reader/controller.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/custom_header.dart';
 import 'package:hikari_novel_flutter/pages/reader/widgets/custom_slider.dart';
@@ -35,6 +36,7 @@ class _ReaderPageState extends State<ReaderPage> {
   final GlobalKey<VerticalReadPageState> _verticalReadPageKey = GlobalKey();
   final FocusNode _focusNode = FocusNode();
   DateTime _lastWheelTurn = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _isShortcutDialogOpen = false;
   static const MethodChannel _volumeKeyChannel = MethodChannel('hikari/reader_volume_keys');
 
   @override
@@ -64,7 +66,9 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (!kIsDesktopPlatform) return KeyEventResult.ignored;
+    if (!kIsDesktopPlatform || _isShortcutDialogOpen || Get.isDialogOpen == true) {
+      return KeyEventResult.ignored;
+    }
     if (event is KeyUpEvent) return KeyEventResult.ignored;
 
     final bool isDown = event is KeyDownEvent;
@@ -73,11 +77,7 @@ class _ReaderPageState extends State<ReaderPage> {
     final bool isAlt = HardwareKeyboard.instance.isAltPressed;
     final bool isShift = HardwareKeyboard.instance.isShiftPressed;
 
-    if (key == LogicalKeyboardKey.f11 && isDown) {
-      controller.toggleDesktopFullscreen();
-      return KeyEventResult.handled;
-    }
-
+    // Esc 始终作为通用取消/退出键
     if (key == LogicalKeyboardKey.escape && isDown) {
       if (controller.showCatalogueDrawer.value || controller.showSettingsDrawer.value) {
         controller.closeDesktopDrawers();
@@ -95,33 +95,48 @@ class _ReaderPageState extends State<ReaderPage> {
       return KeyEventResult.handled;
     }
 
-    if (isCtrl && !isAlt && isDown) {
-      if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add || key == LogicalKeyboardKey.numpadAdd) {
-        controller.adjustFontSize(1);
-        return KeyEventResult.handled;
-      }
-      if (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract) {
-        controller.adjustFontSize(-1);
-        return KeyEventResult.handled;
-      }
+    // 在设置侧栏的字体搜索框里打字时不拦截字母键
+    if (controller.showSettingsDrawer.value && FocusManager.instance.primaryFocus != _focusNode) {
+      return KeyEventResult.ignored;
     }
 
-    if (!isCtrl && !isAlt && isDown) {
-      if (key == LogicalKeyboardKey.keyC) {
-        controller.toggleCatalogueDrawer();
-        return KeyEventResult.handled;
-      }
-      if (key == LogicalKeyboardKey.keyS) {
-        controller.toggleSettingsDrawer();
-        return KeyEventResult.handled;
-      }
-      if (key == LogicalKeyboardKey.keyM || key == LogicalKeyboardKey.enter) {
-        controller.showBar.value = !controller.showBar.value;
-        return KeyEventResult.handled;
-      }
+    final config = controller.shortcutConfig.value;
+    bool matches(ReaderShortcutAction action, {bool ignoreShift = false}) {
+      if (!isDown && !action.allowRepeat) return false;
+      return config.bindingOf(action).matches(
+        key,
+        isCtrl: isCtrl,
+        isShift: isShift,
+        isAlt: isAlt,
+        ignoreShift: ignoreShift,
+      );
     }
 
-    // 侧边面板展开时不拦截阅读翻页按键
+    if (matches(ReaderShortcutAction.toggleFullscreen)) {
+      controller.toggleDesktopFullscreen();
+      return KeyEventResult.handled;
+    }
+    if (matches(ReaderShortcutAction.fontSizeIncrease)) {
+      controller.adjustFontSize(1);
+      return KeyEventResult.handled;
+    }
+    if (matches(ReaderShortcutAction.fontSizeDecrease)) {
+      controller.adjustFontSize(-1);
+      return KeyEventResult.handled;
+    }
+    if (matches(ReaderShortcutAction.toggleCatalogue)) {
+      controller.toggleCatalogueDrawer();
+      return KeyEventResult.handled;
+    }
+    if (matches(ReaderShortcutAction.toggleSettings)) {
+      controller.toggleSettingsDrawer();
+      return KeyEventResult.handled;
+    }
+    if (matches(ReaderShortcutAction.toggleProgressBar)) {
+      controller.showBar.value = !controller.showBar.value;
+      return KeyEventResult.handled;
+    }
+
     if (controller.showCatalogueDrawer.value || controller.showSettingsDrawer.value) {
       return KeyEventResult.ignored;
     }
@@ -131,58 +146,62 @@ class _ReaderPageState extends State<ReaderPage> {
 
     final direction = controller.readerSettingsState.value.direction;
     if (direction == ReaderDirection.upToDown) {
-      if (key == LogicalKeyboardKey.arrowDown) {
+      if (matches(ReaderShortcutAction.scrollDown)) {
         _verticalReadPageKey.currentState?.scrollBy(140);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.arrowUp) {
+      if (matches(ReaderShortcutAction.scrollUp)) {
         _verticalReadPageKey.currentState?.scrollBy(-140);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.pageDown) {
+      if (matches(ReaderShortcutAction.pageDown)) {
         _verticalReadPageKey.currentState?.scrollPage(down: true);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.pageUp) {
+      if (matches(ReaderShortcutAction.pageUp)) {
         _verticalReadPageKey.currentState?.scrollPage(down: false);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.space) {
+      if (matches(ReaderShortcutAction.spacePageTurn, ignoreShift: !config.bindingOf(ReaderShortcutAction.spacePageTurn).shift)) {
         _verticalReadPageKey.currentState?.scrollPage(down: !isShift);
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.home && isDown) {
+      if (matches(ReaderShortcutAction.scrollTop)) {
         _verticalReadPageKey.currentState?.scrollToTop();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.end && isDown) {
+      if (matches(ReaderShortcutAction.scrollBottom)) {
         _verticalReadPageKey.currentState?.scrollToBottom();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.arrowLeft && isDown) {
+      if (matches(ReaderShortcutAction.prevChapter)) {
         controller.prevChapter();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.arrowRight && isDown) {
+      if (matches(ReaderShortcutAction.nextChapter)) {
         controller.nextChapter();
         return KeyEventResult.handled;
       }
     } else if (isDown) {
       final isRtl = direction == ReaderDirection.rightToLeft;
-      if (key == LogicalKeyboardKey.arrowLeft) {
+      if (matches(ReaderShortcutAction.prevChapter)) {
         isRtl ? controller.nextPage() : controller.prevPage();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.arrowRight) {
+      if (matches(ReaderShortcutAction.nextChapter)) {
         isRtl ? controller.prevPage() : controller.nextPage();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.arrowDown || (key == LogicalKeyboardKey.space && !isShift)) {
+      if (matches(ReaderShortcutAction.pageDown) || matches(ReaderShortcutAction.scrollDown)) {
         controller.nextPage();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.arrowUp || (key == LogicalKeyboardKey.space && isShift)) {
+      if (matches(ReaderShortcutAction.pageUp) || matches(ReaderShortcutAction.scrollUp)) {
         controller.prevPage();
+        return KeyEventResult.handled;
+      }
+      if (matches(ReaderShortcutAction.spacePageTurn, ignoreShift: !config.bindingOf(ReaderShortcutAction.spacePageTurn).shift)) {
+        isShift ? controller.prevPage() : controller.nextPage();
         return KeyEventResult.handled;
       }
     }
@@ -217,29 +236,140 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
-  void _showShortcutHelp(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
+  Future<void> _showShortcutEditor(BuildContext context) async {
+    _isShortcutDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _ReaderShortcutEditorDialog(controller: controller),
+      );
+    } finally {
+      _isShortcutDialogOpen = false;
+      if (mounted) {
+        _focusNode.requestFocus();
+      }
+    }
+  }
+
+  Future<void> _showDesktopContextMenu(BuildContext context, Offset globalPos) async {
+    final overlay = Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final shortcuts = controller.shortcutConfig.value;
+    final tts = TtsService.instance;
+
+    PopupMenuItem<_ReaderContextAction> buildItem(
+      _ReaderContextAction value,
+      IconData icon,
+      String title, {
+      String? shortcutHint,
+      bool enabled = true,
+    }) {
+      return PopupMenuItem<_ReaderContextAction>(
+        value: value,
+        enabled: enabled,
+        height: 40,
+        child: Row(
           children: [
-            const Icon(Icons.keyboard_outlined, size: 22),
-            const SizedBox(width: 8),
-            Text("keyboard_shortcuts".tr),
+            Icon(icon, size: 18),
+            const SizedBox(width: 10),
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 13))),
+            if (shortcutHint != null && shortcutHint.isNotEmpty) ...[
+              const SizedBox(width: 16),
+              Text(
+                shortcutHint,
+                style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ],
           ],
         ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: SelectableText(
-            "shortcut_help_content".tr,
-            style: const TextStyle(height: 1.7),
-          ),
+      );
+    }
+
+    final selected = await showMenu<_ReaderContextAction>(
+      context: context,
+      position: RelativeRect.fromRect(Rect.fromLTWH(globalPos.dx, globalPos.dy, 1, 1), Offset.zero & overlay.size),
+      items: <PopupMenuEntry<_ReaderContextAction>>[
+        buildItem(_ReaderContextAction.catalogue, Icons.list_alt, "catalogue".tr, shortcutHint: shortcuts.labelOf(ReaderShortcutAction.toggleCatalogue)),
+        buildItem(_ReaderContextAction.settings, Icons.tune, "setting".tr, shortcutHint: shortcuts.labelOf(ReaderShortcutAction.toggleSettings)),
+        buildItem(_ReaderContextAction.shortcuts, Icons.keyboard_outlined, "shortcut_settings".tr),
+        const PopupMenuDivider(height: 8),
+        buildItem(
+          _ReaderContextAction.prevChapter,
+          Icons.chevron_left,
+          "prev_chapter".tr,
+          shortcutHint: shortcuts.labelOf(ReaderShortcutAction.prevChapter),
+          enabled: controller.hasPrevChapter,
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text("confirm".tr)),
-        ],
-      ),
+        buildItem(
+          _ReaderContextAction.nextChapter,
+          Icons.chevron_right,
+          "next_chapter".tr,
+          shortcutHint: shortcuts.labelOf(ReaderShortcutAction.nextChapter),
+          enabled: controller.hasNextChapter,
+        ),
+        buildItem(
+          _ReaderContextAction.toggleProgressBar,
+          Icons.linear_scale,
+          "显隐进度条",
+          shortcutHint: shortcuts.labelOf(ReaderShortcutAction.toggleProgressBar),
+        ),
+        if (tts.enabled.value)
+          buildItem(
+            _ReaderContextAction.toggleTts,
+            tts.isPlaying.value ? Icons.stop_circle_outlined : Icons.play_circle_outline,
+            tts.isPlaying.value ? "${"stop".tr}${"listen_to_books".tr}" : "listen_to_books".tr,
+          ),
+        const PopupMenuDivider(height: 8),
+        buildItem(
+          _ReaderContextAction.fullscreen,
+          controller.isDesktopFullscreen.value ? Icons.fullscreen_exit : Icons.fullscreen,
+          controller.isDesktopFullscreen.value ? "exit_fullscreen".tr : "fullscreen".tr,
+          shortcutHint: shortcuts.labelOf(ReaderShortcutAction.toggleFullscreen),
+        ),
+        buildItem(_ReaderContextAction.back, Icons.arrow_back, "exit".tr, shortcutHint: "Esc"),
+      ],
     );
+
+    if (selected == null || !mounted) return;
+    switch (selected) {
+      case _ReaderContextAction.catalogue:
+        controller.toggleCatalogueDrawer();
+      case _ReaderContextAction.settings:
+        controller.toggleSettingsDrawer();
+      case _ReaderContextAction.shortcuts:
+        if (context.mounted) await _showShortcutEditor(context);
+      case _ReaderContextAction.prevChapter:
+        controller.prevChapter();
+      case _ReaderContextAction.nextChapter:
+        controller.nextChapter();
+      case _ReaderContextAction.toggleProgressBar:
+        controller.showBar.value = !controller.showBar.value;
+      case _ReaderContextAction.toggleTts:
+        await _toggleTtsPlayback(context);
+      case _ReaderContextAction.fullscreen:
+        controller.toggleDesktopFullscreen();
+      case _ReaderContextAction.back:
+        Get.back();
+    }
+  }
+
+  Future<void> _toggleTtsPlayback(BuildContext context) async {
+    final tts = TtsService.instance;
+    final text = controller.text.value;
+    final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleaned.isEmpty) {
+      if (context.mounted) showSnackBar(message: "chapter_content_loading_tip".tr, context: context);
+      return;
+    }
+    if (tts.isPlaying.value) {
+      await tts.stop();
+      return;
+    }
+    if (tts.isPaused.value && tts.isSessionActive.value) {
+      await tts.resumeSession();
+      return;
+    }
+    await tts.startChapter(cleaned);
   }
 
   EdgeInsets _contentPadding(BuildContext context, {required bool inPageStatusBar}) => EdgeInsets.fromLTRB(
@@ -276,181 +406,222 @@ class _ReaderPageState extends State<ReaderPage> {
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
-      child: Scaffold(
-        body: Stack(
-          children: [
-            Obx(
-              () => controller.pageState.value == PageState.success
-                  ? ReaderBackground(
-                      child: Obx(
-                        () => Padding(
-                          padding: EdgeInsets.only(bottom: _useOverlayBottomStatusBar() ? kStatusBarPadding + MediaQuery.of(context).padding.bottom : 0),
-                          child: _buildReadPage(context),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapUp: isDesktop ? (details) => _showDesktopContextMenu(context, details.globalPosition) : null,
+        child: Scaffold(
+          body: Stack(
+            children: [
+              Obx(
+                () => controller.pageState.value == PageState.success
+                    ? ReaderBackground(
+                        child: Obx(
+                          () => Padding(
+                            padding: EdgeInsets.only(bottom: _useOverlayBottomStatusBar() ? kStatusBarPadding + MediaQuery.of(context).padding.bottom : 0),
+                            child: _buildReadPage(context),
+                          ),
                         ),
-                      ),
-                    )
-                  : Container(),
-            ),
-            Obx(() => Offstage(offstage: controller.pageState.value != PageState.loading, child: const LoadingPage())),
-            Obx(
-              () => Offstage(
-                offstage: controller.pageState.value != PageState.error,
-                child: ErrorMessage(msg: controller.errorMsg, action: controller.getContent),
+                      )
+                    : Container(),
               ),
-            ),
-            _buildBottomStatusBar(context),
-            const TtsFloatingController(),
-            Obx(() {
-              //顶栏
-              double statusBarHeight = MediaQuery.of(context).padding.top;
-              return AnimatedPositioned(
-                top: controller.showBar.value ? 0 : -(kToolbarHeight + statusBarHeight),
-                left: 0,
-                right: 0,
-                duration: const Duration(milliseconds: 120),
-                child: AppBar(
-                  backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-                  title: Text(controller.chapterTitle.value, overflow: TextOverflow.ellipsis),
-                  titleSpacing: 0,
-                  actions: isDesktop
-                      ? [
-                          IconButton(
-                            tooltip: "${"catalogue".tr} (C)",
-                            onPressed: () => _openCatalogue(context),
-                            icon: const Icon(Icons.list_alt),
-                          ),
-                          IconButton(
-                            tooltip: "${"setting".tr} (S)",
-                            onPressed: () => _openSettings(context),
-                            icon: const Icon(Icons.tune),
-                          ),
-                          Obx(
-                            () => IconButton(
-                              tooltip: "${controller.isDesktopFullscreen.value ? "exit_fullscreen".tr : "fullscreen".tr} (F11)",
-                              onPressed: controller.toggleDesktopFullscreen,
-                              icon: Icon(controller.isDesktopFullscreen.value ? Icons.fullscreen_exit : Icons.fullscreen),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: "keyboard_shortcuts".tr,
-                            onPressed: () => _showShortcutHelp(context),
-                            icon: const Icon(Icons.keyboard_outlined),
-                          ),
-                          const SizedBox(width: 6),
-                        ]
-                      : null,
+              Obx(() => Offstage(offstage: controller.pageState.value != PageState.loading, child: const LoadingPage())),
+              Obx(
+                () => Offstage(
+                  offstage: controller.pageState.value != PageState.error,
+                  child: ErrorMessage(msg: controller.errorMsg, action: controller.getContent),
                 ),
-              );
-            }),
-            Obx(() {
-              //底栏
-              double navigationBarHeight = MediaQuery.of(context).padding.bottom;
-              int bottomBarHeight = 100;
-              return AnimatedPositioned(
-                left: 0,
-                right: 0,
-                bottom: controller.showBar.value ? 0 : -(navigationBarHeight + bottomBarHeight),
-                duration: const Duration(milliseconds: 120),
-                child: Container(
-                  height: navigationBarHeight + bottomBarHeight,
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  alignment: Alignment.center,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: isDesktop ? 760 : double.infinity),
-                    child: Obx(
-                      () => Column(
-                        children: [
-                          SizedBox(width: double.infinity, child: _buildProgressBar(context)),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft ? "next_chapter".tr : "prev_chapter".tr,
-                                  onPressed: () {
-                                    if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
-                                      controller.nextChapter();
-                                    } else {
-                                      controller.prevChapter();
-                                    }
-                                  },
-                                  icon: const Icon(Icons.arrow_back),
-                                ),
-                              ),
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: "catalogue".tr,
-                                  onPressed: () => _openCatalogue(context),
-                                  icon: const Icon(Icons.list_alt),
-                                ),
-                              ),
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: "setting".tr,
-                                  onPressed: () => _openSettings(context),
-                                  icon: const Icon(Icons.settings_outlined),
-                                ),
-                              ),
-                              TtsService.instance.enabled.value
-                                  ? Expanded(
-                                      child: IconButton(
-                                        tooltip: "listen_to_books".tr,
-                                        onPressed: () async {
-                                          final tts = TtsService.instance;
-                                          final text = controller.text.value;
-                                          final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-                                          if (cleaned.isEmpty) {
-                                            showSnackBar(message: "chapter_content_loading_tip".tr, context: context);
-                                            return;
-                                          }
-
-                                          if (tts.isPlaying.value) {
-                                            await tts.stop();
-                                            return;
-                                          }
-                                          if (tts.isPaused.value && tts.isSessionActive.value) {
-                                            await tts.resumeSession();
-                                            return;
-                                          }
-
-                                          await tts.startChapter(cleaned);
-                                        },
-                                        icon: Obx(() {
-                                          final tts = TtsService.instance;
-                                          if (tts.isPlaying.value) {
-                                            return const Icon(Icons.stop_circle_outlined);
-                                          }
-                                          return const Icon(Icons.play_circle_outline);
-                                        }),
-                                      ),
-                                    )
-                                  : Container(),
-                              Expanded(
-                                child: IconButton(
-                                  tooltip: controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft ? "prev_chapter".tr : "next_chapter".tr,
-                                  onPressed: () {
-                                    if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
-                                      controller.prevChapter();
-                                    } else {
-                                      controller.nextChapter();
-                                    }
-                                  },
-                                  icon: const Icon(Icons.arrow_forward),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-            if (isDesktop) _buildDesktopSidePanels(context),
-          ],
+              ),
+              _buildBottomStatusBar(context),
+              const TtsFloatingController(),
+              if (isDesktop) ...[
+                _buildDesktopMinimalTopControls(context),
+                _buildDesktopMinimalProgressBar(context),
+                _buildDesktopSidePanels(context),
+              ] else ...[
+                _buildMobileTopBar(context),
+                _buildMobileBottomBar(context),
+              ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  /// 桌面端极简顶部：无大栏、无左上角章节名；右上角仅保留一个全屏按钮，左上角在需要时仅提供极简返回图标
+  Widget _buildDesktopMinimalTopControls(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Stack(
+      children: [
+        Obx(() {
+          final showBack = controller.showBar.value;
+          return AnimatedPositioned(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOut,
+            top: showBack ? 12 : -52,
+            left: 14,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 140),
+              opacity: showBack ? 1.0 : 0.0,
+              child: Material(
+                color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.86),
+                shape: const CircleBorder(),
+                elevation: 2,
+                child: IconButton(
+                  tooltip: "${"exit".tr} (Esc)",
+                  visualDensity: VisualDensity.compact,
+                  onPressed: Get.back,
+                  icon: const Icon(Icons.arrow_back, size: 19),
+                ),
+              ),
+            ),
+          );
+        }),
+        Positioned(
+          top: 12,
+          right: 14,
+          child: Obx(() {
+            final isFull = controller.isDesktopFullscreen.value;
+            final fsShortcut = controller.shortcutConfig.value.labelOf(ReaderShortcutAction.toggleFullscreen);
+            return Material(
+              color: colorScheme.surfaceContainerHigh.withValues(alpha: controller.showBar.value ? 0.88 : 0.45),
+              shape: const CircleBorder(),
+              elevation: controller.showBar.value ? 2 : 0,
+              child: IconButton(
+                tooltip: "${isFull ? "exit_fullscreen".tr : "fullscreen".tr} ($fsShortcut)",
+                visualDensity: VisualDensity.compact,
+                onPressed: controller.toggleDesktopFullscreen,
+                icon: Icon(isFull ? Icons.fullscreen_exit : Icons.fullscreen, size: 20),
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+
+  /// 桌面端极简底部：去掉所有冗余按钮，只留一个清爽进度条（右键可唤出设置/目录/快捷键）
+  Widget _buildDesktopMinimalProgressBar(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Obx(() {
+      final visible = controller.showBar.value && controller.pageState.value == PageState.success;
+      return AnimatedPositioned(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOutCubic,
+        left: 24,
+        right: 24,
+        bottom: visible ? 28 : -72,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 150),
+          opacity: visible ? 1.0 : 0.0,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Material(
+                elevation: 4,
+                color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.94),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _buildProgressBar(context),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _buildMobileTopBar(BuildContext context) {
+    return Obx(() {
+      double statusBarHeight = MediaQuery.of(context).padding.top;
+      return AnimatedPositioned(
+        top: controller.showBar.value ? 0 : -(kToolbarHeight + statusBarHeight),
+        left: 0,
+        right: 0,
+        duration: const Duration(milliseconds: 100),
+        child: AppBar(
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          title: Text(controller.chapterTitle.value, overflow: TextOverflow.ellipsis),
+          titleSpacing: 0,
+        ),
+      );
+    });
+  }
+
+  Widget _buildMobileBottomBar(BuildContext context) {
+    return Obx(() {
+      double navigationBarHeight = MediaQuery.of(context).padding.bottom;
+      int bottomBarHeight = 100;
+      return AnimatedPositioned(
+        left: 0,
+        right: 0,
+        bottom: controller.showBar.value ? 0 : -(navigationBarHeight + bottomBarHeight),
+        duration: const Duration(milliseconds: 100),
+        child: Container(
+          height: navigationBarHeight + bottomBarHeight,
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          alignment: Alignment.center,
+          child: Obx(
+            () => Column(
+              children: [
+                SizedBox(width: double.infinity, child: _buildProgressBar(context)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: IconButton(
+                        onPressed: () {
+                          if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
+                            controller.nextChapter();
+                          } else {
+                            controller.prevChapter();
+                          }
+                        },
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                    ),
+                    Expanded(
+                      child: IconButton(onPressed: () => _openCatalogue(context), icon: const Icon(Icons.list_alt)),
+                    ),
+                    Expanded(
+                      child: IconButton(onPressed: () => _openSettings(context), icon: const Icon(Icons.settings_outlined)),
+                    ),
+                    TtsService.instance.enabled.value
+                        ? Expanded(
+                            child: IconButton(
+                              tooltip: "listen_to_books".tr,
+                              onPressed: () => _toggleTtsPlayback(context),
+                              icon: Obx(() {
+                                final tts = TtsService.instance;
+                                return Icon(tts.isPlaying.value ? Icons.stop_circle_outlined : Icons.play_circle_outline);
+                              }),
+                            ),
+                          )
+                        : Container(),
+                    Expanded(
+                      child: IconButton(
+                        onPressed: () {
+                          if (controller.readerSettingsState.value.direction == ReaderDirection.rightToLeft) {
+                            controller.prevChapter();
+                          } else {
+                            controller.nextChapter();
+                          }
+                        },
+                        icon: const Icon(Icons.arrow_forward),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
   }
 
   Widget _buildDesktopSidePanels(BuildContext context) {
@@ -461,7 +632,7 @@ class _ReaderPageState extends State<ReaderPage> {
       final isOpen = showCatalogue || showSettings;
       if (!isOpen) return const SizedBox.shrink();
 
-      final double panelWidth = showSettings ? 400 : 360;
+      final double panelWidth = showSettings ? 420 : 360;
 
       return Positioned.fill(
         child: Stack(
@@ -497,6 +668,12 @@ class _ReaderPageState extends State<ReaderPage> {
                               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                             ),
                             const Spacer(),
+                            if (showSettings)
+                              IconButton(
+                                tooltip: "shortcut_settings".tr,
+                                onPressed: () => _showShortcutEditor(context),
+                                icon: const Icon(Icons.keyboard_outlined, size: 20),
+                              ),
                             IconButton(
                               tooltip: "Esc",
                               onPressed: controller.closeDesktopDrawers,
@@ -590,12 +767,10 @@ class _ReaderPageState extends State<ReaderPage> {
         controller.currentIndex.value = index;
         controller.maxPage.value = max;
         if (max == 1 && index == 0) {
-          //仅一页的情况下
           controller.horizontalProgress.value = 100;
-          controller.setReadHistory(); //立即更新历史阅读记录
+          controller.setReadHistory();
         } else if (max > 0) {
           controller.horizontalProgress.value = int.parse(((index + 1) / max * 100.0).toStringAsFixed(0)).clamp(0, 100);
-          //由controller的debounce监听currentIndex变化，判断是否更新历史阅读记录
         }
       },
       onViewImage: (index) => Get.toNamed(RoutePath.photo, arguments: {"gallery_mode": true, "list": controller.images, "index": index}),
@@ -650,22 +825,21 @@ class _ReaderPageState extends State<ReaderPage> {
 
   Widget _buildProgressBar(BuildContext context) {
     return Obx(() {
-      // 菜单隐藏时不订阅进度变化，避免滚动过程中重建屏幕外的 Slider
       if (!controller.showBar.value || controller.pageState.value != PageState.success) {
-        return const SizedBox(height: 48);
+        return const SizedBox(height: 44);
       }
       if (controller.readerSettingsState.value.direction == ReaderDirection.upToDown) {
         int value = controller.verticalProgress.value;
 
         return SizedBox(
-          height: 48,
+          height: 44,
           child: Row(
             children: [
-              SizedBox(width: 60, child: Center(child: Text("$value%"))),
+              SizedBox(width: 52, child: Center(child: Text("$value%", style: const TextStyle(fontSize: 12)))),
               Expanded(
                 child: Slider(
                   activeColor: Theme.of(context).colorScheme.primary,
-                  inactiveColor: Theme.of(context).colorScheme.surface,
+                  inactiveColor: Theme.of(context).colorScheme.surfaceContainerHighest,
                   value: value.toDouble(),
                   max: 100.0,
                   onChanged: (e) {
@@ -677,7 +851,7 @@ class _ReaderPageState extends State<ReaderPage> {
                   divisions: 99,
                 ),
               ),
-              const SizedBox(width: 60, child: Center(child: Text("100%"))),
+              const SizedBox(width: 52, child: Center(child: Text("100%", style: TextStyle(fontSize: 12)))),
             ],
           ),
         );
@@ -686,16 +860,18 @@ class _ReaderPageState extends State<ReaderPage> {
         int max = controller.maxPage.value;
 
         if (value > max || max == 1) {
-          return SizedBox(height: 48, child: Center(child: Text("only_one_page".tr)));
+          return SizedBox(height: 44, child: Center(child: Text("only_one_page".tr)));
         }
         return SizedBox(
-          height: 48,
+          height: 44,
           child: Row(
             children: [
               SizedBox(
-                width: 60,
+                width: 52,
                 child: Center(
-                  child: controller.readerSettingsState.value.direction == ReaderDirection.leftToRight ? Text(value.toString()) : Text(max.toString()),
+                  child: controller.readerSettingsState.value.direction == ReaderDirection.leftToRight
+                      ? Text(value.toString(), style: const TextStyle(fontSize: 12))
+                      : Text(max.toString(), style: const TextStyle(fontSize: 12)),
                 ),
               ),
               Expanded(
@@ -710,9 +886,11 @@ class _ReaderPageState extends State<ReaderPage> {
                 ),
               ),
               SizedBox(
-                width: 60,
+                width: 52,
                 child: Center(
-                  child: controller.readerSettingsState.value.direction == ReaderDirection.leftToRight ? Text(max.toString()) : Text(value.toString()),
+                  child: controller.readerSettingsState.value.direction == ReaderDirection.leftToRight
+                      ? Text(max.toString(), style: const TextStyle(fontSize: 12))
+                      : Text(value.toString(), style: const TextStyle(fontSize: 12)),
                 ),
               ),
             ],
@@ -833,7 +1011,6 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _buildStatusBarContent(BuildContext context) {
-    final isDesktop = context.isDesktop;
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -856,23 +1033,7 @@ class _ReaderPageState extends State<ReaderPage> {
             );
           }),
         ],
-        if (isDesktop) ...[
-          const SizedBox(width: 16),
-          Expanded(
-            child: Obx(() {
-              final textColor = (controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface).withValues(alpha: 0.7);
-              return Text(
-                controller.chapterTitle.value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: textColor),
-              );
-            }),
-          ),
-          const SizedBox(width: 16),
-        ] else
-          const Spacer(),
+        const Spacer(),
         Obx(() {
           final textColor = controller.currentTextColor.value ?? Theme.of(context).colorScheme.onSurface;
           final style = TextStyle(fontSize: 13, color: textColor);
@@ -888,19 +1049,182 @@ class _ReaderPageState extends State<ReaderPage> {
     if (value >= 95) {
       return const Icon(Icons.battery_full, size: kSmallIconSize);
     } else if (value >= 85) {
-      return const Icon(Icons.battery_6_bar, size: kSmallIconSize); // ~90%
+      return const Icon(Icons.battery_6_bar, size: kSmallIconSize);
     } else if (value >= 65) {
-      return const Icon(Icons.battery_5_bar, size: kSmallIconSize); // ~80%
+      return const Icon(Icons.battery_5_bar, size: kSmallIconSize);
     } else if (value >= 45) {
-      return const Icon(Icons.battery_4_bar, size: kSmallIconSize); // ~60%
+      return const Icon(Icons.battery_4_bar, size: kSmallIconSize);
     } else if (value >= 35) {
-      return const Icon(Icons.battery_3_bar, size: kSmallIconSize); // ~50%
+      return const Icon(Icons.battery_3_bar, size: kSmallIconSize);
     } else if (value >= 25) {
-      return const Icon(Icons.battery_2_bar, size: kSmallIconSize); // ~30%
+      return const Icon(Icons.battery_2_bar, size: kSmallIconSize);
     } else if (value >= 15) {
-      return const Icon(Icons.battery_1_bar, size: kSmallIconSize); // ~20%
+      return const Icon(Icons.battery_1_bar, size: kSmallIconSize);
     } else {
-      return const Icon(Icons.battery_0_bar, size: kSmallIconSize); // <15%
+      return const Icon(Icons.battery_0_bar, size: kSmallIconSize);
     }
+  }
+}
+
+enum _ReaderContextAction {
+  catalogue,
+  settings,
+  shortcuts,
+  prevChapter,
+  nextChapter,
+  toggleProgressBar,
+  toggleTts,
+  fullscreen,
+  back,
+}
+
+class _ReaderShortcutEditorDialog extends StatefulWidget {
+  const _ReaderShortcutEditorDialog({required this.controller});
+
+  final ReaderController controller;
+
+  @override
+  State<_ReaderShortcutEditorDialog> createState() => _ReaderShortcutEditorDialogState();
+}
+
+class _ReaderShortcutEditorDialogState extends State<_ReaderShortcutEditorDialog> {
+  final FocusNode _captureFocusNode = FocusNode();
+  ReaderShortcutAction? _recordingAction;
+  String? _statusMessage;
+
+  @override
+  void dispose() {
+    _captureFocusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onCaptureKey(FocusNode node, KeyEvent event) {
+    if (_recordingAction == null) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent) return KeyEventResult.handled;
+
+    final key = event.logicalKey;
+    if (ShortcutBinding.isModifierKey(key)) {
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      setState(() {
+        _recordingAction = null;
+        _statusMessage = null;
+      });
+      return KeyEventResult.handled;
+    }
+
+    final target = _recordingAction!;
+    final binding = ShortcutBinding.fromKey(
+      key,
+      ctrl: HardwareKeyboard.instance.isControlPressed,
+      shift: HardwareKeyboard.instance.isShiftPressed,
+      alt: HardwareKeyboard.instance.isAltPressed,
+    );
+    final conflict = widget.controller.shortcutConfig.value.findConflict(target, binding);
+    widget.controller.updateShortcut(target, binding);
+    setState(() {
+      _recordingAction = null;
+      _statusMessage = conflict != null
+          ? '已绑定「${target.label}」为 ${binding.displayLabel()}（已与「${conflict.label}」互换）'
+          : '已将「${target.label}」设为 ${binding.displayLabel()}';
+    });
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Focus(
+      focusNode: _captureFocusNode,
+      autofocus: true,
+      onKeyEvent: _onCaptureKey,
+      child: AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.keyboard_outlined, size: 22),
+            const SizedBox(width: 8),
+            Text("shortcut_settings".tr),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          height: 460,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _recordingAction != null
+                    ? "press_new_shortcut".tr
+                    : (_statusMessage ?? "点击任意快捷键按钮后直接按下新按键即可修改；Esc 始终用于关闭/返回。"),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _recordingAction != null ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                  fontWeight: _recordingAction != null ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: Obx(() {
+                  final cfg = widget.controller.shortcutConfig.value;
+                  return ListView.separated(
+                    itemCount: ReaderShortcutAction.values.length,
+                    separatorBuilder: (_, _) => Divider(height: 1, color: colorScheme.outlineVariant.withValues(alpha: 0.35)),
+                    itemBuilder: (_, index) {
+                      final action = ReaderShortcutAction.values[index];
+                      final isRecording = _recordingAction == action;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        title: Text(action.label, style: const TextStyle(fontSize: 13)),
+                        trailing: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: isRecording ? colorScheme.primaryContainer : null,
+                            side: BorderSide(color: isRecording ? colorScheme.primary : colorScheme.outline),
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _recordingAction = isRecording ? null : action;
+                              _statusMessage = null;
+                            });
+                            _captureFocusNode.requestFocus();
+                          },
+                          child: Text(
+                            isRecording ? "按键中..." : cfg.labelOf(action),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isRecording ? colorScheme.onPrimaryContainer : null,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              widget.controller.resetShortcuts();
+              setState(() {
+                _recordingAction = null;
+                _statusMessage = "已恢复默认快捷键";
+              });
+            },
+            icon: const Icon(Icons.restart_alt, size: 18),
+            label: Text("reset_default".tr),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text("confirm".tr),
+          ),
+        ],
+      ),
+    );
   }
 }

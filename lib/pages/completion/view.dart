@@ -27,16 +27,35 @@ class CompletionView extends StatelessWidget {
               offstage: controller.pageState.value != PageState.success,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(isDesktop ? 14 : 8, isDesktop ? 8 : 0, isDesktop ? 14 : 8, 0),
-                child: EasyRefresh(
-                  onRefresh: () => controller.getPage(false),
-                  onLoad: () => controller.getPage(true),
-                  child: ResponsiveGridList(
-                    minItemWidth: isDesktop ? 140 : 100,
-                    horizontalGridSpacing: isDesktop ? 10 : 4,
-                    verticalGridSpacing: isDesktop ? 10 : 4,
-                    children: controller.data.map((item) {
-                      return NovelCoverCard(novelCover: item);
-                    }).toList(),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification.metrics.axis == Axis.vertical &&
+                        notification.metrics.pixels >= notification.metrics.maxScrollExtent - 320) {
+                      controller.triggerAutoLoadMore();
+                    }
+                    return false;
+                  },
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: (notification) {
+                      if (notification.metrics.axis == Axis.vertical &&
+                          notification.metrics.maxScrollExtent <= 80 &&
+                          controller.hasMore) {
+                        controller.triggerAutoLoadMore();
+                      }
+                      return false;
+                    },
+                    child: EasyRefresh(
+                      onRefresh: () => controller.getPage(false),
+                      onLoad: () => controller.getPage(true),
+                      child: ResponsiveGridList(
+                        minItemWidth: isDesktop ? 140 : 100,
+                        horizontalGridSpacing: isDesktop ? 10 : 4,
+                        verticalGridSpacing: isDesktop ? 10 : 4,
+                        children: controller.data.map((item) {
+                          return NovelCoverCard(novelCover: item);
+                        }).toList(),
+                      ),
+                    ),
                   ),
                 ),
               ),

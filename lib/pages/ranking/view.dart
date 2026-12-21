@@ -50,15 +50,6 @@ class RankingView extends StatelessWidget {
                   padding: EdgeInsets.zero,
                 ),
               ),
-              if (isDesktop) ...[
-                const Spacer(),
-                IconButton(
-                  tooltip: "refresh".tr,
-                  onPressed: () => controller.getPage(false),
-                  icon: const Icon(Icons.refresh, size: 20),
-                ),
-                const SizedBox(width: 8),
-              ],
             ],
           ),
           const SizedBox(height: 6),
@@ -70,21 +61,67 @@ class RankingView extends StatelessWidget {
                     offstage: controller.pageState.value != PageState.success,
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(isDesktop ? 14 : 8, 0, isDesktop ? 14 : 8, 0),
-                      child: EasyRefresh(
-                        controller: controller.easyRefreshController,
-                        onRefresh: () => controller.getPage(false),
-                        onLoad: () => controller.getPage(true),
-                        child: ResponsiveGridList(
-                          minItemWidth: isDesktop ? 140 : 100,
-                          horizontalGridSpacing: isDesktop ? 10 : 4,
-                          verticalGridSpacing: isDesktop ? 10 : 4,
-                          children: controller.data.map((item) {
-                            return NovelCoverCard(novelCover: item);
-                          }).toList(),
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification.metrics.axis == Axis.vertical &&
+                              notification.metrics.pixels >= notification.metrics.maxScrollExtent - 320) {
+                            controller.triggerAutoLoadMore();
+                          }
+                          return false;
+                        },
+                        child: NotificationListener<ScrollMetricsNotification>(
+                          onNotification: (notification) {
+                            if (notification.metrics.axis == Axis.vertical &&
+                                notification.metrics.maxScrollExtent <= 80 &&
+                                controller.hasMore) {
+                              controller.triggerAutoLoadMore();
+                            }
+                            return false;
+                          },
+                          child: EasyRefresh(
+                            controller: controller.easyRefreshController,
+                            onRefresh: () => controller.getPage(false),
+                            onLoad: () => controller.getPage(true),
+                            child: ResponsiveGridList(
+                              minItemWidth: isDesktop ? 140 : 100,
+                              horizontalGridSpacing: isDesktop ? 10 : 4,
+                              verticalGridSpacing: isDesktop ? 10 : 4,
+                              children: controller.data.map((item) {
+                                return NovelCoverCard(novelCover: item);
+                              }).toList(),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
+                ),
+                Obx(
+                  () => controller.isLoadingMore.value
+                      ? Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 12,
+                          child: Center(
+                            child: Material(
+                              elevation: 2,
+                              borderRadius: BorderRadius.circular(20),
+                              color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                                    const SizedBox(width: 8),
+                                    Text("processing_text_load".tr, style: const TextStyle(fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
                 Obx(() => Offstage(offstage: controller.pageState.value != PageState.pleaseSelect, child: PleaseSelectPage())),
                 Obx(() => Offstage(offstage: controller.pageState.value != PageState.loading, child: LoadingPage())),
