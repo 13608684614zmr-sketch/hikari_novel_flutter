@@ -18,12 +18,23 @@ on:
         required: false
         type: boolean
         default: false
+      release_from_run_id:
+        description: '（可选）直接从已有成功构建的 Run ID 发布 Release（填 Run ID 将跳过重编）'
+        required: false
+        type: string
+        default: ''
+      release_tag:
+        description: '（可选）手动发布 Release 时的 Tag 名称（如 v0.5.0-beta.1-build16）'
+        required: false
+        type: string
+        default: ''
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 env:
   FLUTTER_VERSION: '3.50.3'
@@ -31,7 +42,7 @@ env:
 jobs:
   build-windows:
     name: Build Windows x64
-    if: github.event_name != 'workflow_dispatch' || inputs.build_windows == true
+    if: (github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.build_windows == true && inputs.release_from_run_id == '')
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -74,7 +85,7 @@ jobs:
 
   build-ios:
     name: Build iOS / iPad mini 4 (iPadOS 15.0+ unsigned IPA)
-    if: github.event_name != 'workflow_dispatch' || inputs.build_ios == true
+    if: (github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.build_ios == true && inputs.release_from_run_id == '')
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -122,7 +133,7 @@ jobs:
 
   build-android:
     name: Build Android Release APK
-    if: github.event_name != 'workflow_dispatch' || inputs.build_android == true
+    if: (github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.build_android == true && inputs.release_from_run_id == '')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -162,3 +173,70 @@ jobs:
           name: Hikari-Novel-Android-APK
           path: dist/*.apk
           retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-ios, build-android]
+    if: >-
+      always() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_from_run_id != ''))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download artifacts from current run
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v4
+        with:
+          path: release_raw
+
+      - name: Download artifacts from specified run ID
+        if: github.event_name == 'workflow_dispatch' && inputs.release_from_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release_raw
+          gh run download "${{ inputs.release_from_run_id }}" --dir release_raw --repo "${{ github.repository }}"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="${{ inputs.release_tag }}"
+            if [ -z "$TAG" ]; then
+              VERSION=$(grep -E '^version:' pubspec.yaml | head -n1 | sed -E 's/^version:[[:space:]]*//' | tr -d '\r' | sed 's/+/-build/')
+              TAG="v${VERSION}"
+            fi
+          fi
+
+          mkdir -p release_assets
+          find release_raw -type f \( -name '*.zip' -o -name '*.ipa' -o -name '*.apk' \) -exec cp -v {} release_assets/ \;
+          ls -lh release_assets/
+
+          cat << 'EOF' > release_notes.md
+          ### 本次更新内容
+          - **竖向阅读滑动流畅度优化**：替换 `EasyRefresh` 回弹物理为 Android 原生滚动物理与轻量边缘拉动切章，移除每段 `WidgetSpan` 与重复 `RepaintBoundary`，减少滚动期间状态栏/进度条重建，并启用设备最高刷新率。
+          - **登录与解析稳定性修复**：保留完整域下 Cookie、修复重定向拼接与空值断言（`Null check operator`）问题，并针对 `www.wenku8.cc` 适配原生 GBK。
+          - **「分类」与「排行榜」体验改进**：分类页新增「全部」主题并默认打开即按更新查看（不选主题也可切换按更新/热门/完结/动画化）；排行榜默认自动加载最近更新。
+          - **真实设备 UA**：启动时自动读取设备真实系统 WebView 默认 UA，并取消登录页硬编码桌面 UA 覆盖。
+          - **多平台支持**：新增 Windows x64 绿色版与 iOS / iPad mini 4（iPadOS 15.0+）未签名 IPA 构建。
+
+          ### 下载说明
+          - **Android**：下载 `*-Android-universal.apk` 直接安装。
+          - **Windows**：下载 `*-Windows-x64.zip`，解压后双击 `hikari_novel_flutter.exe` 运行（需系统已安装 Edge WebView2 运行时，Win11 默认自带）。
+          - **iPad mini 4 / iOS（iPadOS 15.0+）**：下载 `*-iOS-iPadMini4-unsigned.ipa`，通过 **TrollStore**（iPadOS 15 推荐）或 **Sideloadly / AltStore / SideStore** 侧载安装。
+          EOF
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release_assets/* --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --title "Hikari Novel $TAG" --notes-file release_notes.md --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" release_assets/* --title "Hikari Novel $TAG" --notes-file release_notes.md --repo "${{ github.repository }}"
+          fi
